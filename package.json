@@ -1,0 +1,21 @@
+{
+  "name": "redis-inference-queue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local chat job API and recoverable Redis Streams workers",
+  "engines": {
+    "node": "^22.18.0 || >=24"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@redis/client": "5.12.5"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}
