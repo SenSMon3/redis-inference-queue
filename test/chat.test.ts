@@ -1,0 +1,48 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { chat, ChatError } from "../src/chat.ts"
+import { settings } from "../src/config.ts"
+import { readJson } from "../src/body.ts"
+
+test("the local server receives the exact non-streaming chat request", async t => {
+  const server = createServer(async (req, res) => {
+    assert.equal(req.url, "/v1/chat/completions")
+    assert.equal(req.method, "POST")
+    assert.equal(req.headers.authorization, "Bearer test-token")
+    assert.deepEqual(await readJson(req, 4096), {
+      model: "local-chat", stream: false, messages: [{ role: "user", content: "hello" }]
+    })
+    res.end(JSON.stringify({ choices: [{ message: { content: "世界" } }] }))
+  }).listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => { server.close() })
+  const address = server.address()
+  assert.ok(address && typeof address !== "string")
+  const config = settings({
+    OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+    OPENAI_API_KEY: "test-token"
+  })
+  assert.equal(await chat(config, "hello"), "世界")
+})
+
+test("transport status drives retries and upstream error text stays private", async t => {
+  for (const [status, retryable] of [[400, false], [401, false], [408, true], [429, true], [503, true]] as const) {
+    const mock = t.mock.method(globalThis, "fetch", async () => new Response("private", { status }))
+    await assert.rejects(chat(settings({}), "hi"), e =>
+      e instanceof ChatError && e.retryable === retryable && e.message === "http_" + status)
+    mock.mock.restore()
+  }
+})
+
+test("malformed responses and oversized completions cannot become results", async t => {
+  for (const [body, code] of [
+    ["", "invalid_json"], ["{}", "invalid_completion"], ["X".repeat(1_048_577), "response_too_large"]
+  ] as const) {
+    const mock = t.mock.method(globalThis, "fetch", async () => new Response(body))
+    await assert.rejects(chat(settings({}), "hi"), e =>
+      e instanceof ChatError && !e.retryable && e.message === code)
+    mock.mock.restore()
+  }
+})
