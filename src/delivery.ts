@@ -23,6 +23,17 @@ export async function receive(store: Store, worker: string, count: number) {
   return (streams?.[0]?.messages ?? []).map(entry => delivery(entry, worker))
 }
 
+export async function recover(store: Store, worker: string, count: number, idleMs: number, cursor = "0-0") {
+  const scan = await store.db.xAutoClaim(store.names.ready, GROUP, worker, idleMs, cursor, { COUNT: count })
+  if (scan.deletedMessages?.length) {
+    await store.db.hIncrBy(store.names.counts, "missingEntries", scan.deletedMessages.length)
+  }
+  return {
+    cursor: scan.nextId,
+    items: scan.messages.flatMap(entry => entry ? [delivery(entry, worker)] : [])
+  }
+}
+
 // A reclaimed entry can already belong to a different consumer before its
 // replacement has written anything to the job hash. Check the PEL itself.
 const owner = journal + `
@@ -77,4 +88,15 @@ return 'true'
 
 export function complete(store: Store, lease: Lease, output: string) {
   return store.run<true | null>(finish, ...leaseArgs(lease), output)
+}
+
+// XPENDING and this XCLAIM run inside the same script. A delayed heartbeat
+// cannot steal a lease back. JUSTID keeps the stream delivery count unchanged.
+const heartbeat = fenced + `
+redis.call('XCLAIM', ready, group, worker, 0, entry, 'JUSTID')
+return 'true'
+`
+
+export function renew(store: Store, lease: Lease) {
+  return store.run<true | null>(heartbeat, ...leaseArgs(lease))
 }
