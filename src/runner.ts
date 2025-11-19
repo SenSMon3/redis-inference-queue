@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 import { chat, ChatError } from "./chat.ts"
 import type { Settings } from "./config.ts"
+import { announce, withdraw } from "./health.ts"
 import { begin, complete, receive, recover, renew, type Delivery, type Lease } from "./delivery.ts"
 import { fail, promote } from "./retry.ts"
 import type { Store } from "./store.ts"
@@ -48,6 +49,10 @@ export async function runWorker(store: Store, config: Settings, options: WorkerO
   let failure: unknown
   const active = new Set<Promise<void>>()
   const poll = Math.min(150, Math.floor(config.visibilityMs / 5))
+  await announce(store, worker)
+  const pulse = setInterval(() => {
+    announce(store, worker).catch(error => { failure = error })
+  }, 2500)
   try {
     while (!options.signal.aborted && !failure) {
       const free = config.concurrency - active.size
@@ -71,6 +76,8 @@ export async function runWorker(store: Store, config: Settings, options: WorkerO
     }
   } finally {
     await Promise.all(active)
+    clearInterval(pulse)
+    if (store.db.isReady) await withdraw(store, worker)
   }
   if (failure) throw failure
 }

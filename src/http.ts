@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { BodyLimit, readJson } from "./body.ts"
 import { enqueue, lookup } from "./jobs.ts"
+import { health } from "./health.ts"
 import { deadLetters, replay } from "./retry.ts"
 import { InvalidSubmission, submission } from "./submission.ts"
 import type { Store } from "./store.ts"
@@ -16,8 +17,7 @@ async function route(store: Store, req: IncomingMessage, res: ServerResponse) {
   }
   const path = req.url ?? ""
   if (req.method === "GET" && path === "/health") {
-    await store.db.ping()
-    return send(res, 200, { status: "ok" })
+    return send(res, 200, await health(store))
   }
   if (req.method === "POST" && (path === "/jobs" || path === "/batches")) {
     if (req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
