@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { BodyLimit, readJson } from "./body.ts"
 import { enqueue, lookup } from "./jobs.ts"
+import { deadLetters, replay } from "./retry.ts"
 import { InvalidSubmission, submission } from "./submission.ts"
 import type { Store } from "./store.ts"
 
@@ -39,8 +40,17 @@ async function route(store: Store, req: IncomingMessage, res: ServerResponse) {
     res.setHeader("Location", "/jobs/" + result.ids[0])
     return send(res, status, { id: result.ids[0], deduplicated: result.deduplicated })
   }
-  const match = /^\/jobs\/([0-9a-f-]{36})(\/events)?$/.exec(path)
-  if (match?.[1] && req.method === "GET") {
+  if (req.method === "GET" && path === "/dead") {
+    return send(res, 200, { ids: await deadLetters(store) })
+  }
+  const match = /^\/jobs\/([0-9a-f-]{36})(\/events|\/replay)?$/.exec(path)
+  if (match?.[1] && match[2] === "/replay" && req.method === "POST") {
+    const accepted = await replay(store, match[1])
+    if (accepted === null) return send(res, 404, { error: "unknown_job" })
+    if (!accepted) return send(res, 409, { error: "job_is_not_dead" })
+    return send(res, 202, { id: match[1], status: "queued" })
+  }
+  if (match?.[1] && req.method === "GET" && match[2] !== "/replay") {
     const record = await lookup(store, match[1])
     if (!record) return send(res, 404, { error: "unknown_job" })
     return send(res, 200, match[2] ? { events: record.events } : record.job)

@@ -38,3 +38,23 @@ return cjson.encode(#ids)
 export function promote(store: Store, limit: number) {
   return store.run<number>(dispatch, String(limit))
 }
+
+const retryDead = journal + `
+local id = ARGV[2]
+local raw = redis.call('HGET', jobs, id)
+if not raw then return 'null' end
+local job = cjson.decode(raw)
+if job.status ~= 'dead' then return 'false' end
+job.replays, job.attempts = job.replays + 1, 0
+queue(job, 'replayed')
+redis.call('ZREM', dead, id)
+return 'true'
+`
+
+export function replay(store: Store, id: string) {
+  return store.run<boolean | null>(retryDead, id)
+}
+
+export function deadLetters(store: Store) {
+  return store.db.zRange(store.names.dead, 0, 49, { REV: true })
+}
