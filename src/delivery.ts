@@ -49,10 +49,21 @@ local function ack()
   redis.call('XACK', ready, group, entry)
   redis.call('XDEL', ready, entry)
 end
+
+local function bury(reason)
+  job.status, job.error, job.worker = 'dead', reason, nil
+  redis.call('ZADD', dead, now, job.id)
+  save(job, 'dead', worker)
+  ack()
+end
 `
 
 const start = owner + `
 if job.status ~= 'queued' and job.status ~= 'running' then return 'null' end
+if job.attempts >= tonumber(ARGV[5]) then
+  bury('lease_exhausted')
+  return 'null'
+end
 local event = job.status == 'running' and 'reclaimed' or 'started'
 job.status, job.worker = 'running', worker
 job.attempts = job.attempts + 1
@@ -60,9 +71,9 @@ save(job, event, worker)
 return cjson.encode({attempt = job.attempts, prompt = job.prompt})
 `
 
-export async function begin(store: Store, item: Delivery): Promise<Lease | null> {
+export async function begin(store: Store, item: Delivery, maxAttempts = 3): Promise<Lease | null> {
   const started = await store.run<{ attempt: number, prompt: string } | null>(
-    start, item.id, item.streamId, item.worker
+    start, item.id, item.streamId, item.worker, String(maxAttempts)
   )
   return started && { ...item, ...started }
 }
