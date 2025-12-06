@@ -11,6 +11,7 @@
     "start": "node src/api.ts",
     "worker": "node src/worker.ts",
     "mock": "node examples/mock.ts",
+    "experiment": "node examples/experiment.ts",
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "test:redis": "node --test test/redis/*.test.ts"
