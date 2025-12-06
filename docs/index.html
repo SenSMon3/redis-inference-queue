@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Worker crash replay · Redis inference queue</title>
+  <meta name="description" content="Step through a Redis Streams worker crash, automatic recovery and manual replay recorded with local chat workers.">
+  <link rel="stylesheet" href="style.css">
+  <!-- playback -->
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="stack" viewBox="0 0 24 24">
+      <path d="m2 6 10-4 10 4-10 4L2 6Zm0 6 10 4 10-4M2 18l10 4 10-4"/>
+    </symbol>
+    <symbol id="cpu" viewBox="0 0 24 24">
+      <rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/>
+    </symbol>
+    <symbol id="model" viewBox="0 0 24 24">
+      <path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 4v-4a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/>
+      <path d="M7 9h10M7 13h6"/>
+    </symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap top">
+      <div class="brand"><svg aria-hidden="true"><use href="#stack"/></svg>Redis inference queue</div>
+      <nav><a href="#run">Run locally</a><a href="https://github.com/SenSMon3/redis-inference-queue">Source ↗</a></nav>
+    </div>
+  </header>
+  <main id="instructions" class="wrap">
+    <section id="run">
+      <h1>Record a worker handoff</h1>
+      <p>Worker A exits before saving the answer. Run the experiment to see how B picks up the same job.</p>
+      <p>Use Node.js 22.18+ or 24 and a disposable Redis 7+ instance. Run these commands from the repository root.</p>
+      <pre><code>npm ci
+export REDIS_URL=redis://127.0.0.1:6379/0
+npm run experiment -- --write</code></pre>
+      <p><span>In PowerShell, replace the second line with</span> <code>$env:REDIS_URL = 'redis://127.0.0.1:6379/0'</code></p>
+      <p>Open docs/replay.html after the run. The raw recording is in docs/trace.js.</p>
+    </section>
+  </main>
+  <template id="player">
+  <main class="wrap">
+    <div class="intro">
+      <p class="label"><span class="record"></span>Recorded experiment <span id="version"></span></p>
+      <h1>When a worker disappears</h1>
+      <p>Follow one lost answer through Redis Streams, then compare an automatic retry with a manual replay.</p>
+    </div>
+    <noscript>This local replay requires JavaScript. The full recording is available in <a href="trace.js">trace.js</a>.</noscript>
+    <section class="player" aria-label="Recorded queue experiment">
+      <div class="scene">
+        <div class="caption" aria-live="polite" aria-atomic="true">
+          <div class="label"><span id="position"></span><span id="time"></span></div>
+          <h2 id="title"></h2>
+          <p id="explain"></p>
+          <code id="request"></code>
+        </div>
+        <div class="diagram" aria-label="Observed queue, workers and mock upstream">
+          <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <path id="path-a" d="M26 50 H29 Q32 50 32 45 V28 Q32 23 35 23 H38 M62 23 H65 Q68 23 68 28 V45 Q68 50 71 50 H74"/>
+            <path id="path-b" d="M26 50 H29 Q32 50 32 55 V72 Q32 77 35 77 H38 M62 77 H65 Q68 77 68 72 V55 Q68 50 71 50 H74"/>
+          </svg>
+          <div class="node redis" id="stream">
+            <svg aria-hidden="true"><use href="#stack"/></svg><strong>Redis</strong><small id="stream-state"></small>
+          </div>
+          <div class="node first" id="first">
+            <svg aria-hidden="true"><use href="#cpu"/></svg><strong>Worker A</strong><small id="state-a"></small>
+          </div>
+          <div class="node second" id="second">
+            <svg aria-hidden="true"><use href="#cpu"/></svg><strong>Worker B</strong><small id="state-b"></small>
+          </div>
+          <div class="node model" id="mock">
+            <svg aria-hidden="true"><use href="#model"/></svg><strong>Mock chat</strong><small id="calls"></small>
+          </div>
+        </div>
+      </div>
+      <div class="console">
+        <div class="controls">
+          <div class="transport">
+            <button type="button" id="prev" aria-label="Previous step"><svg aria-hidden="true"><use href="#left"/></svg></button>
+            <button type="button" id="play">Play</button>
+            <button type="button" id="next" aria-label="Next step"><svg aria-hidden="true"><use href="#right"/></svg></button>
+          </div>
+          <div class="steps" id="steps" role="group" aria-label="Select a step"></div>
+        </div>
+        <dl class="metrics" id="metrics"></dl>
+      </div>
+    </section>
+    <section class="evidence">
+      <div class="section-title">
+        <h2>Job history</h2>
+        <span>Redis timestamps · milliseconds since submission</span>
+      </div>
+      <div id="jobs"></div>
+      <details class="raw">
+        <summary>Inspect the current snapshot</summary>
+        <pre id="raw"></pre>
+      </details>
+    </section>
+    <section id="run">
+      <h2>Repeat the experiment</h2>
+      <p>Use Node.js 22.18+ or 24 and a disposable Redis 7+ process. From the cloned repository, set <code>REDIS_URL</code> to that instance and run the commands below. The script starts its own loopback HTTP API, two worker processes and a deterministic mock chat server.</p>
+      <pre><code>npm ci
+npm run experiment
+npm run experiment -- --write</code></pre>
+      <p>The last command replaces the local recording. Playback uses evenly spaced steps. The timestamps show the actual run. The worker count in the raw snapshot includes heartbeats from the previous ten seconds, even after a crash.</p>
+    </section>
+  </main>
+  <footer class="wrap"><span>Redis inference queue</span><a href="trace.js">View the recording ↗</a></footer>
+  </template>
+</body>
+</html>
