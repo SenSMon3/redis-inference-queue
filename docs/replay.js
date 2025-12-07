@@ -96,6 +96,8 @@
       ["Dead letters", queue.dead], ["Succeeded", totals.succeeded], ["Model calls", frame.calls]
     ].map(drawMetric))
     renderJobs(frame)
+    byId("readback").hidden = !next.disabled
+    text("readback", `After both workers exited, a separate reader found ${trace.readback.jobs.length} matching results and ${trace.readback.pending} pending entries.`)
     text("raw", JSON.stringify(frame, null, 2))
   }
 

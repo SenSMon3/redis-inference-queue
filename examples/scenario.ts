@@ -7,7 +7,7 @@ import type { Health } from "../src/health.ts"
 import { api } from "../src/http.ts"
 import type { Job, JobEvent } from "../src/jobs.ts"
 import { connect } from "../src/store.ts"
-import { launch } from "./children.ts"
+import { launch, readAfterExit } from "./children.ts"
 import { modelDouble } from "./mock-server.ts"
 
 interface Snapshot {
@@ -129,7 +129,12 @@ export async function scenario() {
       const { events } = await get<{ events: JobEvent[] }>("/jobs/" + jobId + "/events")
       return { id: jobId, events }
     }))
-    return { redis, exit, visibilityMs: config.visibilityMs, retryMs: config.retryMs, frames, history }
+    assert.equal(await peer.stop(), 0)
+    peer = undefined
+    const readback = await readAfterExit(config, ids)
+    assert.equal(readback.pending, 0)
+    assert.deepEqual(readback.jobs, last.jobs.map(({ id, status, output }) => ({ id, status, output })))
+    return { redis, exit, visibilityMs: config.visibilityMs, retryMs: config.retryMs, frames, history, readback }
   } finally {
     try {
       if (peer) assert.equal(await peer.stop(), 0)

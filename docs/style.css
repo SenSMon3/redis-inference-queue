@@ -108,6 +108,7 @@ summary:hover { color: var(--green); }
 .event:nth-child(odd) { background: #e8eee7; }
 .event:last-child { margin-bottom: 14px; }
 .raw { border-bottom: 1px solid var(--rule); color: var(--soft); }
+#readback { padding: 12px 14px; margin-bottom: 16px; font-size: .91rem; color: var(--green); background: #e4ede1; }
 pre { background: #e7ece5; color: #263d36; border-radius: 8px; padding: 16px 22px; overflow: auto; max-height: 380px; font-size: .88rem; }
 #run p { margin-top: 10px; max-width: 840px; }
 footer { border-top: 1px solid var(--rule); padding: 22px 0 36px; }

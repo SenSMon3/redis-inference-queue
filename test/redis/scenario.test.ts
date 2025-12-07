@@ -13,4 +13,7 @@ test("the recorded HTTP experiment recovers a crash, retries a 429 and replays a
     ["submitted", "started", "dead", "replayed", "started", "succeeded"]
   ])
   assert.equal(report.frames.at(-1)?.health.totals.duplicates, 1)
+  assert.equal(report.readback.pending, 0)
+  assert.deepEqual(report.readback.jobs.map(job => job.output),
+    ["Echo: Summarize the outage.", "Echo: retry: busy", "Echo: dead: bad input"])
 })
