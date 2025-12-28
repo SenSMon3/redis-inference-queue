@@ -46,3 +46,28 @@ test("malformed responses and oversized completions cannot become results", asyn
     mock.mock.restore()
   }
 })
+
+test("the timeout covers response bodies, and redirects cannot change the configured target", async t => {
+  let followed = false
+  const server = createServer((req, res) => {
+    if (req.url === "/slow/chat/completions") {
+      res.writeHead(200)
+      res.write('{"choices":')
+    } else if (req.url === "/redirect/chat/completions") {
+      res.writeHead(307, { Location: "/other" }).end()
+    } else {
+      followed = true
+      res.end()
+    }
+  }).listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const address = server.address()
+  assert.ok(address && typeof address !== "string")
+  const root = "http://127.0.0.1:" + address.port
+  const slow = settings({ OPENAI_BASE_URL: root + "/slow", REQUEST_TIMEOUT_MS: "150" })
+  await assert.rejects(chat(slow, "hi"), { message: "timeout", retryable: true })
+  const redirect = settings({ OPENAI_BASE_URL: root + "/redirect" })
+  await assert.rejects(chat(redirect, "hi"), { message: "network" })
+  assert.equal(followed, false)
+})

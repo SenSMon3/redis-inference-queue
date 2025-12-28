@@ -43,3 +43,19 @@ test("a repeated consumer name cannot authorize a stale attempt", async t => {
   assert.equal(await complete(store, fresh, "fresh"), true)
   assert.equal((await lookup(store, old.id))?.job.output, "fresh")
 })
+
+test("an empty recovery page can have a nonzero cursor and an eligible entry beyond it", async t => {
+  const { store } = await lab(t)
+  const prompts = Array.from({ length: 12 }, (_, i) => "item " + i)
+  await enqueue(store, submission("batches", "page", { prompts }))
+  const pending = await receive(store, "alice", 12)
+  const last = pending.at(-1)
+  assert.ok(last)
+  await store.db.sendCommand(["XCLAIM", store.names.ready, GROUP, "alice", "0",
+    last.streamId, "IDLE", "90000", "JUSTID"])
+  const page = await recover(store, "bob", 1, 60_000)
+  assert.equal(page.items.length, 0)
+  assert.notEqual(page.cursor, "0-0")
+  const next = await recover(store, "bob", 1, 60_000, page.cursor)
+  assert.equal(next.items[0]?.id, last.id)
+})
