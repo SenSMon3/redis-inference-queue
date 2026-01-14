@@ -1,0 +1,76 @@
+import { randomUUID } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
+import { chat, ChatError } from "./chat.ts"
+import type { Settings } from "./config.ts"
+import { begin, complete, receive, recover, renew, type Delivery, type Lease } from "./delivery.ts"
+import { fail, promote } from "./retry.ts"
+import type { Store } from "./store.ts"
+
+export interface WorkerOptions {
+  signal: AbortSignal
+  consumer?: string
+  // The crash experiment exits here, outside the model call and before Redis commit.
+  afterChat?: (lease: Lease) => void
+}
+
+async function processOne(store: Store, config: Settings, item: Delivery, options: WorkerOptions) {
+  const lease = await begin(store, item, config.maxAttempts)
+  if (!lease) return
+
+  const done = new AbortController()
+  const heartbeat = async () => {
+    while (!done.signal.aborted) {
+      await sleep(Math.floor(config.visibilityMs / 3), undefined, { signal: done.signal }).catch(() => {})
+      if (done.signal.aborted || !(await renew(store, lease))) break
+    }
+  }
+  const renewal = heartbeat().catch(() => console.error("Lease renewal interrupted"))
+  try {
+    let output
+    try {
+      output = await chat(config, lease.prompt)
+    } catch (error) {
+      if (!(error instanceof ChatError)) throw error
+      await fail(store, lease, error, config)
+      return
+    }
+    options.afterChat?.(lease)
+    await complete(store, lease, output)
+  } finally {
+    done.abort()
+    await renewal
+  }
+}
+
+export async function runWorker(store: Store, config: Settings, options: WorkerOptions) {
+  const worker = options.consumer ?? randomUUID()
+  let cursor = "0-0"
+  let failure: unknown
+  const active = new Set<Promise<void>>()
+  const poll = Math.min(150, Math.floor(config.visibilityMs / 5))
+  try {
+    while (!options.signal.aborted && !failure) {
+      const free = config.concurrency - active.size
+      if (!free) {
+        await Promise.race(active)
+        continue
+      }
+      await promote(store, free)
+      const scan = await recover(store, worker, free, config.visibilityMs, cursor)
+      cursor = scan.cursor
+      const batch = scan.items
+      const room = free - batch.length
+      if (room > 0) batch.push(...await receive(store, worker, room))
+      for (const item of batch) {
+        const task = processOne(store, config, item, options)
+          .catch(error => { failure = error })
+          .finally(() => active.delete(task))
+        active.add(task)
+      }
+      if (!batch.length) await sleep(poll)
+    }
+  } finally {
+    await Promise.all(active)
+  }
+  if (failure) throw failure
+}
