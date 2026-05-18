@@ -1,8 +1,12 @@
 # Redis inference queue
 
-What happens if a model has answered and the worker exits before saving that answer?
-This TypeScript job API uses Redis Streams to hand the delivery to another process.
-The second worker can call the model again. Only the current delivery owner can commit a result.
+[简体中文](README.zh-CN.md)
+
+This TypeScript API queues chat requests in Redis Streams. If a worker dies after a model call, another worker can take over. The model may run twice, but only the current owner can save the result.
+
+<p align="center">
+  <img src="docs/handoff.svg" width="520" alt="Worker B picks up the job that worker A left pending.">
+</p>
 
 [Record the crash locally](docs/index.html). After the run, open `docs/replay.html` in your browser.
 

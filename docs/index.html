@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Worker crash replay · Redis inference queue</title>
+  <title data-cn="Redis 推理队列 · 故障回放">Worker crash replay · Redis inference queue</title>
   <meta name="description" content="Step through a Redis Streams worker crash, automatic recovery and manual replay recorded with local chat workers.">
   <link rel="stylesheet" href="style.css">
+  <script defer src="locale.js"></script>
   <!-- playback -->
 </head>
 <body>
@@ -26,30 +27,113 @@
   <header>
     <div class="wrap top">
       <div class="brand"><svg aria-hidden="true"><use href="#stack"/></svg>Redis inference queue</div>
-      <nav><a href="#run">Run locally</a><a href="https://github.com/SenSMon3/redis-inference-queue">Source ↗</a></nav>
+      <nav><a href="#instructions" id="how" data-cn="本地运行">Run locally</a><a href="https://github.com/SenSMon3/redis-inference-queue" data-cn="源码 ↗">Source ↗</a><button type="button" id="language" lang="zh-CN">中文</button></nav>
     </div>
   </header>
   <main id="instructions" class="wrap">
     <section id="run">
-      <h1>Record a worker handoff</h1>
-      <p>Worker A exits before saving the answer. Run the experiment to see how B picks up the same job.</p>
-      <p>Use Node.js 22.18+ or 24 and a disposable Redis 7+ instance. Run these commands from the repository root.</p>
+      <h1 data-cn="在本机录一次进程交接">Record a worker handoff</h1>
+      <p data-cn="进程 A 拿到回答，没来得及保存就退出了。运行实验，看 B 怎么接手。">Worker A exits before saving the answer. Run the experiment to see how B picks up the same job.</p>
+      <p data-cn="准备 Node.js 22.18+ 或 24，以及一台临时的 Redis 7+。在仓库根目录运行以下命令。">Use Node.js 22.18+ or 24 and a disposable Redis 7+ instance. Run these commands from the repository root.</p>
       <pre><code>npm ci
 export REDIS_URL=redis://127.0.0.1:6379/0
 npm run experiment -- --write</code></pre>
-      <p><span>In PowerShell, replace the second line with</span> <code>$env:REDIS_URL = 'redis://127.0.0.1:6379/0'</code></p>
-      <p>Open docs/replay.html after the run. The raw recording is in docs/trace.js.</p>
+      <p><span data-cn="PowerShell 用户把第二行换成">In PowerShell, replace the second line with</span> <code>$env:REDIS_URL = 'redis://127.0.0.1:6379/0'</code></p>
+      <p data-cn="运行结束后，打开 docs/replay.html 看回放。原始数据保存在 docs/trace.js。">Open docs/replay.html after the run. The raw recording is in docs/trace.js.</p>
     </section>
   </main>
   <template id="player">
   <main class="wrap">
     <div class="intro">
-      <p class="label"><span class="record"></span>Recorded experiment <span id="version"></span></p>
-      <h1>When a worker disappears</h1>
-      <p>Follow one lost answer through Redis Streams, then compare an automatic retry with a manual replay.</p>
+      <div><p class="label"><span class="record"></span><span data-cn="实验回放">Recorded experiment</span> <span id="version"></span></p>
+      <h1 id="moment"></h1></div>
+<figure class="factory" data-cn-label="队列分拣线" aria-label="Job conveyor">
+  <svg viewBox="0 0 494 176" aria-hidden="true">
+    <defs>
+      <g id="gear">
+        <circle r="9" fill="#fff9eb"/><path d="M-4 0h8M0-4v8" stroke="#778f80" stroke-width="2"/>
+      </g>
+      <g id="load">
+        <path d="M-21 0v-27l13-8h28l3 6v29Z" fill="#ffca7c"/>
+        <path d="M-21-27h44m-26 0 3-8m-4 8v9h9v-9l4-8" fill="#fcf7dc"/>
+        <path d="M-15-8h8m-8 4h4"/>
+      </g>
+      <pattern id="floor" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0v8" stroke="#879a81" stroke-width="2"/></pattern>
+      <g id="claw">
+        <path d="M-21-6V8l10 9h22L21 8V-6" fill="#f7faf2"/>
+        <rect x="-29" y="-19" width="58" height="27" rx="7" fill="currentColor"/>
+        <path d="M-12 17l-15 11 5 11m34-22 15 11-5 11" stroke-width="4"/>
+        <circle cx="-18" cy="-6" r="3" fill="#fff"/>
+        <path d="M15-9h6m-6 6h6" stroke-width="1.7"/>
+      </g>
+    </defs>
+    <circle cx="244" cy="90" r="82" stroke="none" fill="#e1ecdd"/>
+    <path d="M14 159h467m-359 8h86m163 0h66M20 102h45m309-71h68m-28 7h14" stroke="#92aa9b" stroke-width="1.4"/>
+    <path d="M107 15h258v9H107z" fill="#bed5c3"/>
+    <path d="M142 24h179v7H142Z" fill="url(#floor)"/>
+    <path id="cordA" d="M165 24V46" stroke-width="6"/>
+    <path id="cordB" d="M311 24V46" stroke-width="6"/>
+    <g id="craneA" color="#fda778">
+      <use href="#claw"/><text y="0">A</text>
+    </g>
+    <g id="craneB" color="#74d6aa">
+      <use href="#claw"/><text y="0">B</text>
+    </g>
+    <g id="bang" transform="translate(205 42)">
+      <path d="M-3-17 8-17 3-5h8l-14 22 2-15h-10z" fill="#f17d46"/>
+      <path d="M14 5l8 3m-8-18 7-5" stroke="#af4b2b"/>
+    </g>
+    <path d="M57 143v14h17v-14m337 0v14h17v-14" fill="#657966"/>
+    <rect x="27" y="117" width="433" height="28" rx="14" fill="#b2cbb9" stroke-width="3"/>
+    <g id="wheels"></g>
+    <path d="M35 116h418" stroke-width="3"/>
+    <g id="store" transform="translate(54 63)">
+      <path d="M-27 22l27 10 27-10v8L0 40l-27-10Z" fill="#cc4b3d"/>
+      <path d="M-27 12l27 10 27-10v8L0 30l-27-10Z" fill="#ee6552"/>
+      <path d="M-27 2 0-8 27 2v8L0 20l-27-10Z" fill="#f68662"/>
+      <path d="M-27 2 0 11 27 2M-11 2l9 2 11-4" stroke="#771f1b" stroke-width="1.7"/>
+      <text x="0" y="-18">Redis</text>
+    </g>
+    <g transform="translate(431 82)">
+      <path d="M-25-8h50v39h-50Z" fill="#fdfaea"/>
+      <path d="M-31-8l7-10h47l8 10H7v6H-7v-6Z" fill="#b4d9c3"/>
+      <g id="success"><circle cy="13" r="12" fill="#0a795a"/><path d="M-6 13l5 5 8-10" stroke="white" stroke-width="3"/></g>
+    </g>
+    <g id="echo" stroke="#317a69" stroke-dasharray="3 4"><use href="#load"/></g>
+    <g id="link" stroke="#0a765e" fill="none" stroke-linecap="round">
+      <path d="M0 0h14m-6-5 6 5-6 5"/>
+    </g>
+    <g id="box"><use href="#load"/><text x="9" y="-6" id="jobLabel">01</text></g>
+    <g id="sparks" stroke="#17865d" stroke-width="2.5"><path d="M415 55l-5-7m21 4v-9m16 12 5-7"/></g>
+    <g id="denied" transform="translate(108 65)">
+      <circle r="14" fill="#c84229"/><path d="M-5-5 5 5M-5 5 5-5" stroke="#fff" stroke-width="3"/>
+    </g>
+    <g id="delayed"><use href="#load"/><circle cx="17" cy="-27" r="12" fill="#fff8de"/><path d="M17-34v7l6 2"/></g>
+    <g id="dead"><use href="#load"/><path d="M-8-21 7-6M-8-6 7-21" stroke="#bf3725" stroke-width="4"/></g>
+  </svg>
+  <figcaption>
+    <button id="motion"></button>
+    <span id="cue"></span>
+    <button id="jump"></button>
+  </figcaption>
+</figure>
     </div>
     <noscript>This local replay requires JavaScript. The full recording is available in <a href="trace.js">trace.js</a>.</noscript>
-    <section class="player" aria-label="Recorded queue experiment">
+    <section class="player" aria-label="Recorded queue experiment" data-cn-label="任务队列实验回放">
+      <div class="console">
+        <div class="controls">
+          <div class="transport">
+            <button type="button" id="prev" aria-label="Previous step" data-cn-label="上一步"><svg aria-hidden="true"><use href="#left"/></svg></button>
+            <button type="button" id="play">Play</button>
+            <button type="button" id="next" aria-label="Next step" data-cn-label="下一步"><svg aria-hidden="true"><use href="#right"/></svg></button>
+          </div>
+          <div class="steps" id="steps" role="group" aria-label="Select a step" data-cn-label="选择回放步骤"></div>
+        </div>
+        <dl class="metrics" id="metrics"></dl>
+      </div>
+    </section>
+    <details class="inspect">
+      <summary data-cn="查看处理流程和任务记录">Inspect workers and job history</summary>
       <div class="scene">
         <div class="caption" aria-live="polite" aria-atomic="true">
           <div class="label"><span id="position"></span><span id="time"></span></div>
@@ -57,7 +141,7 @@ npm run experiment -- --write</code></pre>
           <p id="explain"></p>
           <code id="request"></code>
         </div>
-        <div class="diagram" aria-label="Observed queue, workers and mock upstream">
+        <div class="diagram" aria-label="Observed queue, workers and mock upstream" data-cn-label="队列、工作进程和模拟模型">
           <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <path id="path-a" d="M26 50 H29 Q32 50 32 45 V28 Q32 23 35 23 H38 M62 23 H65 Q68 23 68 28 V45 Q68 50 71 50 H74"/>
             <path id="path-b" d="M26 50 H29 Q32 50 32 55 V72 Q32 77 35 77 H38 M62 77 H65 Q68 77 68 72 V55 Q68 50 71 50 H74"/>
@@ -66,50 +150,42 @@ npm run experiment -- --write</code></pre>
             <svg aria-hidden="true"><use href="#stack"/></svg><strong>Redis</strong><small id="stream-state"></small>
           </div>
           <div class="node first" id="first">
-            <svg aria-hidden="true"><use href="#cpu"/></svg><strong>Worker A</strong><small id="state-a"></small>
+            <svg aria-hidden="true"><use href="#cpu"/></svg><strong data-cn="进程 A">Worker A</strong><small id="state-a"></small>
           </div>
           <div class="node second" id="second">
-            <svg aria-hidden="true"><use href="#cpu"/></svg><strong>Worker B</strong><small id="state-b"></small>
+            <svg aria-hidden="true"><use href="#cpu"/></svg><strong data-cn="进程 B">Worker B</strong><small id="state-b"></small>
           </div>
           <div class="node model" id="mock">
-            <svg aria-hidden="true"><use href="#model"/></svg><strong>Mock chat</strong><small id="calls"></small>
+            <svg aria-hidden="true"><use href="#model"/></svg><strong data-cn="模拟模型">Mock chat</strong><small id="calls"></small>
           </div>
         </div>
       </div>
-      <div class="console">
-        <div class="controls">
-          <div class="transport">
-            <button type="button" id="prev" aria-label="Previous step"><svg aria-hidden="true"><use href="#left"/></svg></button>
-            <button type="button" id="play">Play</button>
-            <button type="button" id="next" aria-label="Next step"><svg aria-hidden="true"><use href="#right"/></svg></button>
-          </div>
-          <div class="steps" id="steps" role="group" aria-label="Select a step"></div>
-        </div>
-        <dl class="metrics" id="metrics"></dl>
-      </div>
-    </section>
     <section class="evidence">
       <div class="section-title">
-        <h2>Job history</h2>
-        <span>Redis timestamps · milliseconds since submission</span>
+        <h2 data-cn="任务记录">Job history</h2>
+        <span data-cn="Redis 时间戳 · 从提交任务起算，单位为毫秒">Redis timestamps · milliseconds since submission</span>
       </div>
       <div id="jobs"></div>
       <p id="readback" hidden></p>
       <details class="raw">
-        <summary>Inspect the current snapshot</summary>
+        <summary data-cn="查看当前快照">Inspect the current snapshot</summary>
         <pre id="raw"></pre>
       </details>
     </section>
-    <section id="run">
-      <h2>Repeat the experiment</h2>
-      <p>Use Node.js 22.18+ or 24 and a disposable Redis 7+ process. From the cloned repository, set <code>REDIS_URL</code> to that instance and run the commands below. The script starts its own loopback HTTP API, two worker processes and a deterministic mock chat server.</p>
+    </details>
+    <details class="inspect" id="instructions">
+      <summary data-cn="在本地复现">Run locally</summary>
+      <section id="run">
+      <h2 data-cn="在本地复现实验">Repeat the experiment</h2>
+      <p data-cn="请准备 Node.js 22.18+ 或 24，以及一个可随时丢弃的 Redis 7+ 实例。在仓库根目录把 REDIS_URL 指向该实例，然后运行下列命令。脚本在本机启动 HTTP API、两个工作进程和一个提供固定回复的模拟服务。">Use Node.js 22.18+ or 24 and a disposable Redis 7+ process. From the cloned repository, set REDIS_URL to that instance and run the commands below. The script starts its own loopback HTTP API, two worker processes and a deterministic mock chat server.</p>
       <pre><code>npm ci
 npm run experiment
 npm run experiment -- --write</code></pre>
-      <p>The last command replaces the local recording. Playback uses evenly spaced steps. The timestamps show the actual run. The worker count in the raw snapshot includes heartbeats from the previous ten seconds, even after a crash.</p>
+      <p data-cn="最后一条命令会覆盖本地录制文件。演示按固定间隔切换步骤，时间戳取自实验记录。原始快照的工作进程数量统计最近十秒内的心跳，刚退出的进程也可能计入。">The last command replaces the local recording. Playback uses evenly spaced steps. The timestamps show the actual run. The worker count in the raw snapshot includes heartbeats from the previous ten seconds, even after a crash.</p>
     </section>
+    </details>
   </main>
-  <footer class="wrap"><span>Redis inference queue</span><a href="trace.js">View the recording ↗</a></footer>
+  <footer class="wrap"><span>Redis inference queue</span><a href="trace.js" data-cn="查看回放数据 ↗">View the recording ↗</a></footer>
   </template>
 </body>
 </html>
