@@ -120,6 +120,10 @@ footer { border-top: 1px solid var(--rule); padding: 22px 0 36px; }
   .steps { width: 100%; }
 }
 @media(max-width: 740px) {
+  .player { display: flex; flex-direction: column; }
+  .console { display: contents; }
+  .controls { order: -1; flex-direction: column; }
+  .metrics { order: 1; }
   .scene { display: flex; flex-direction: column; align-items: stretch; gap: 16px; padding: 23px; }
   .caption { padding: 0; }
   .caption p { min-height: auto; }
@@ -151,7 +155,7 @@ footer { border-top: 1px solid var(--rule); padding: 22px 0 36px; }
   .label { font-size: .68rem; gap: 8px; }
   h1 { font-size: 2.45rem; }
   .intro > p:last-child { font-size: .94rem; }
-  .controls { padding: 16px 12px; }
+  .controls { padding: 14px 12px; gap: 10px; }
   .diagram { height: 180px; }
   .node { height: 82px; }
 }

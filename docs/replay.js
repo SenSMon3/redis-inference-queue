@@ -72,7 +72,7 @@
 
     const firstDead = index > 0
     const secondUsed = index >= 4
-    text("state-a", firstDead ? "Exited" : "Waiting")
+    text("state-a", firstDead ? "Exited" : "Offline")
     text("state-b", secondUsed ? "Active" : "Offline")
     text("calls", frame.calls + (frame.calls === 1 ? " call" : " calls"))
     text("stream-state", queue.pending ? queue.pending + " pending" : queue.ready + " ready")
@@ -83,7 +83,7 @@
     byId("path-a").classList.toggle("lost", firstDead && !secondUsed)
     byId("path-b").classList.toggle("used", secondUsed)
 
-    ;[...steps.children].forEach((button, i) => {
+    Array.from(steps.children).forEach((button, i) => {
       button.classList.toggle("reached", i < index)
       if (i === index) button.setAttribute("aria-current", "step")
       else button.removeAttribute("aria-current")
