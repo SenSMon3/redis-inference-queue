@@ -1,14 +1,16 @@
 # Redis inference queue
 
-[简体中文](README.zh-CN.md)
+A TypeScript job API backed by Redis Streams. Submit a prompt to `POST /jobs`, keep the job ID and disconnect. A worker calls an OpenAI-compatible chat endpoint.
 
-This TypeScript API queues chat requests in Redis Streams. If a worker dies after a model call, another worker can take over. The model may run twice, but only the current owner can save the result.
+[Record a handoff](docs/index.html) · [Experiment source](examples/experiment.ts) · [简体中文](README.zh-CN.md)
 
-<p align="center">
-  <img src="docs/handoff.svg" width="520" alt="Worker B picks up the job that worker A left pending.">
-</p>
+## One job, two model calls, one saved answer
 
-[Record the crash locally](docs/index.html). After the run, open `docs/replay.html` in your browser.
+1. Worker A gets HTTP 200 from the model and exits before saving the result. Redis still has a pending entry.
+2. The client repeats the submission with the same key and body. It gets the original job ID. Reusing the key with a different prompt returns HTTP 409.
+3. Worker B [claims the same entry](src/delivery.ts), calls the model again and saves the answer. Only the current lease holder can commit.
+
+The experiment uses local Redis and a mock model. An idempotency key prevents a duplicate job. A provider could still bill for both calls.
 
 ## Reproduce the failure
 

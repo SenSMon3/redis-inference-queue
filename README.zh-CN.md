@@ -1,16 +1,16 @@
 # Redis inference queue
 
-[English](README.md)
+一个用 TypeScript 和 Redis Streams 写的推理队列。向 `POST /jobs` 提交请求，拿到任务 ID 后就可以断开连接。工作进程负责调用兼容 OpenAI 的聊天接口。
 
-模型已经回答了，工作进程却在保存前退出。这个 TypeScript 服务用 Redis Streams 把待确认的任务交给另一个进程。模型可能被调用两次，只有当前接手的进程能写入结果。
+[录制任务交接](docs/index.html) · [实验代码](examples/experiment.ts) · [English](README.md)
 
-<p align="center">
-  <img src="docs/handoff.svg" width="520" alt="进程 A 退出后，B 接手了待确认的任务。">
-</p>
+## 一个任务，两次模型调用，只存了一份结果
 
-[在本机录一次进程交接](docs/index.html)
+1. A 拿到模型的 HTTP 200 响应，还没保存结果就退出了。Redis 中仍有一条待确认消息。
+2. 客户端拿相同的幂等键和请求内容重试，拿到原来的任务 ID。复用键却改了请求内容，会收到 HTTP 409。
+3. B [接手原消息](src/delivery.ts)，再次调用模型，写入结果。只有持有当前租约的进程能提交。
 
-点“让 B 接手”，看待确认消息、模型调用次数和已完成任务数怎么变。页面读取本地录制数据，不会发送模型请求。
+实验在本机运行 Redis 和模拟模型服务。幂等键可以避免重复建任务，无法保证上游只计费一次。
 
 ## 复现故障
 
