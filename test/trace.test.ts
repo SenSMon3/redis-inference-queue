@@ -32,4 +32,6 @@ test("the offline replay preserves observed queue depth, timestamps and result c
   assert.ok(event(busy, "dispatched").at - event(busy, "retrying").at >= trace.retryMs)
   assert.notEqual(event(invalid, "replayed").streamId, event(invalid, "submitted").streamId)
   assert.equal(trace.frames.at(-1)?.calls, 6)
+  assert.equal(trace.readback.pending, 0)
+  assert.deepEqual(trace.readback.jobs, trace.frames.at(-1)?.jobs.map(({ id, status, output }) => ({ id, status, output })))
 })

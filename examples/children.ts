@@ -1,5 +1,24 @@
-import { fork } from "node:child_process"
+import { execFile, fork } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import type { Settings } from "../src/config.ts"
+
+export async function readAfterExit(config: Settings, ids: string[]) {
+  const script = fileURLToPath(new URL("./readback.ts", import.meta.url))
+  const { stdout } = await promisify(execFile)(process.execPath, [script, ...ids], {
+    windowsHide: true,
+    timeout: 10_000,
+    env: {
+      SystemRoot: process.env.SystemRoot,
+      REDIS_URL: config.redisUrl,
+      QUEUE_NAMESPACE: config.namespace
+    }
+  })
+  return JSON.parse(stdout) as {
+    jobs: { id: string, status: string, output: string }[]
+    pending: number
+  }
+}
 
 export function launch(config: Settings, consumer: "worker-a" | "worker-b") {
   const child = fork(new URL("./lab-worker.ts", import.meta.url), [consumer], {
