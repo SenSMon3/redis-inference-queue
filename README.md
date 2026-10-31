@@ -144,3 +144,7 @@ npm run test:redis
 The first two commands need no Redis. The last requires `REDIS_URL` and exercises real
 consumer groups, concurrent duplicates, slow calls, stale writers, retry ordering, HTTP
 validation and process death. The mock listens only on loopback. No model secrets are required.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md) applies to the original code. Commercial use outside its terms requires separate permission. See [NOTICE](NOTICE) for scope and attribution.

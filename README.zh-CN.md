@@ -111,3 +111,7 @@ npm run test:redis
 ```
 
 前两条命令不依赖 Redis。最后一条需要设置 `REDIS_URL`，覆盖真实消费者组、并发重复提交、慢响应、旧进程写入、重试顺序、HTTP 参数校验和进程崩溃。模拟服务只监听本机，不需要模型密钥。
+
+## 许可
+
+原创代码采用 [PolyForm Noncommercial 1.0.0](LICENSE.md)。协议允许范围以外的商用需另行授权。适用范围和署名见 [NOTICE](NOTICE)。
