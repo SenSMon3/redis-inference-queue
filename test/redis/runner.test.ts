@@ -43,3 +43,30 @@ test("two live workers share a batch and protect slow calls across several visib
       assert.equal(state.job.attempts, 1)
     }
   })
+
+test("a conflicting error envelope is dead-lettered once, without a stored output", async t => {
+  const { store, config } = await lab(t, { concurrency: 1, maxAttempts: 3, retryMs: 50 })
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    error: { message: "upstream rejected the prompt" },
+    choices: [{ message: { content: "this must not become an answer" } }]
+  }))
+  const batch = await enqueue(store, submission("jobs", "bad-response", { prompt: "test" }))
+  const id = batch?.ids[0]
+  assert.ok(id)
+  const stop = new AbortController()
+  const worker = runWorker(store, config, { signal: stop.signal })
+  try {
+    const until = Date.now() + 3000
+    while ((await health(store)).queue.dead !== 1 && Date.now() < until) await sleep(20)
+  } finally {
+    stop.abort()
+    await worker
+  }
+  const result = await lookup(store, id)
+  assert.equal(result?.job.status, "dead")
+  assert.equal(result.job.attempts, 1)
+  assert.equal(result.job.error, "invalid_completion")
+  assert.equal(result.job.output, undefined)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.deepEqual(result.events.map(event => event.type), ["submitted", "started", "dead"])
+})

@@ -38,13 +38,26 @@ test("transport status drives retries and upstream error text stays private", as
 
 test("malformed responses and oversized completions cannot become results", async t => {
   for (const [body, code] of [
-    ["", "invalid_json"], ["{}", "invalid_completion"], ["X".repeat(1_048_577), "response_too_large"]
+    ["", "invalid_json"], ["{}", "invalid_completion"], ["X".repeat(1_048_577), "response_too_large"],
+    [new Uint8Array([0x7b, 0xc3, 0x28, 0x7d]), "invalid_json"],
+    [JSON.stringify({ choices: { 0: { message: { content: "bad" } } } }), "invalid_completion"],
+    [JSON.stringify({ error: {}, choices: [{ message: { content: "bad" } }] }), "invalid_completion"],
+    [JSON.stringify({ choices: [null] }), "invalid_completion"],
+    [JSON.stringify({ choices: [{ message: { content: false } }] }), "invalid_completion"]
   ] as const) {
     const mock = t.mock.method(globalThis, "fetch", async () => new Response(body))
     await assert.rejects(chat(settings({}), "hi"), e =>
       e instanceof ChatError && !e.retryable && e.message === code)
     mock.mock.restore()
   }
+})
+
+test("a transport failure while reading the body still permits a retry", async t => {
+  const broken = new ReadableStream({
+    start(controller) { controller.error(new TypeError("connection dropped")) }
+  })
+  t.mock.method(globalThis, "fetch", async () => new Response(broken))
+  await assert.rejects(chat(settings({}), "hi"), { message: "incomplete_body", retryable: true })
 })
 
 test("the timeout covers response bodies, and redirects cannot change the configured target", async t => {
@@ -68,6 +81,6 @@ test("the timeout covers response bodies, and redirects cannot change the config
   const slow = settings({ OPENAI_BASE_URL: root + "/slow", REQUEST_TIMEOUT_MS: "150" })
   await assert.rejects(chat(slow, "hi"), { message: "timeout", retryable: true })
   const redirect = settings({ OPENAI_BASE_URL: root + "/redirect" })
-  await assert.rejects(chat(redirect, "hi"), { message: "network" })
+  await assert.rejects(chat(redirect, "hi"), { message: "http_307", retryable: false })
   assert.equal(followed, false)
 })

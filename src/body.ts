@@ -8,6 +8,13 @@ export async function readJson(stream: AsyncIterable<Uint8Array>, limit: number)
     if (bytes > limit) throw new BodyLimit()
     chunks.push(chunk)
   }
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, bytes))
+  const payload = Buffer.concat(chunks, bytes)
+  let text: string
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(payload)
+  } catch {
+    // The stream ended normally. Retrying cannot repair a malformed JSON encoding.
+    throw new SyntaxError("Expected UTF-8")
+  }
   return JSON.parse(text)
 }
