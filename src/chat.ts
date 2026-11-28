@@ -26,10 +26,11 @@ function completion(value: unknown): string {
   return output
 }
 
-export async function chat(config: Settings, prompt: string): Promise<string> {
+export async function chat(config: Settings, prompt: string, cancellation?: AbortSignal): Promise<string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   if (config.apiKey) headers.Authorization = "Bearer " + config.apiKey
-  const signal = AbortSignal.timeout(config.timeoutMs)
+  const deadline = AbortSignal.timeout(config.timeoutMs)
+  const signal = cancellation ? AbortSignal.any([deadline, cancellation]) : deadline
   let response: Response
   try {
     response = await fetch(config.endpoint, {
@@ -44,6 +45,7 @@ export async function chat(config: Settings, prompt: string): Promise<string> {
       })
     })
   } catch {
+    cancellation?.throwIfAborted()
     throw new ChatError(signal.aborted ? "timeout" : "network", true)
   }
   const { status } = response
@@ -56,6 +58,7 @@ export async function chat(config: Settings, prompt: string): Promise<string> {
   try {
     parsed = await readJson(response.body, 1_048_576)
   } catch (error) {
+    cancellation?.throwIfAborted()
     if (signal.aborted) throw new ChatError("timeout", true)
     if (error instanceof BodyLimit) throw new ChatError("response_too_large", false)
     if (error instanceof SyntaxError) throw new ChatError("invalid_json", false)

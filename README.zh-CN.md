@@ -85,7 +85,7 @@ JSON 请求体上限 512 KiB。`Idempotency-Key` 长度为 1 到 128 个字符�
 
 1. [提交任务](src/jobs.ts)时，幂等键会绑定请求指纹和有序任务 ID。一段 [Redis Lua 脚本](https://redis.io/docs/latest/develop/programmability/eval-intro/)依次核对绑定、写入任务、追加流引用，其他更新无法插入这几个步骤。
 2. [工作进程](src/runner.ts)有空位时，用 [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/) 接手超时消息，用带 `>` 的 [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/) 读取新消息。恢复游标即使读到空页也会继续推进。只有未确认的条目可以被接手。
-3. [租约检查](src/delivery.ts)先用 [XPENDING](https://redis.io/docs/latest/commands/xpending/) 查看当前持有者，再核对任务、条目和尝试次数。脚本可以通过 [XCLAIM JUSTID](https://redis.io/docs/latest/commands/xclaim/) 续租，也可以一并保存结果、[确认消息](https://redis.io/docs/latest/commands/xack/)并删除条目。接手后，旧进程不能再续租或完成这个任务。
+3. [租约检查](src/delivery.ts)先用 [XPENDING](https://redis.io/docs/latest/commands/xpending/) 查看持有者和投递次数，再核对任务、条目和尝试次数。即使两个进程同名，重新领取也会改变投递次数。只有开始执行才消耗一次尝试机会。脚本可以通过 [XCLAIM JUSTID](https://redis.io/docs/latest/commands/xclaim/) 续租，也可以一并保存结果、[确认消息](https://redis.io/docs/latest/commands/xack/)并删除条目。接手后，旧进程不能再续租或写入结果。续租失败时会终止本地 HTTP 请求，模型服务可能仍在计算。
 4. [延迟重试](src/retry.ts)使用 Redis 时间和有序集合。网络故障、超时、HTTP 408、429 和 5xx 会按指数退避重试，最长等 60 秒。其他 HTTP 错误、响应格式错误或尝试次数耗尽都会进入死信列表。运行中崩溃也会消耗一次机会。人工重放会创建新的流条目。
 
 | 配置 | 默认值 | 用途 |

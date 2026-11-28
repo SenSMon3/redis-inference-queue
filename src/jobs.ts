@@ -28,10 +28,12 @@ export interface Job {
 interface RecordInRedis extends Job {
   prompt: string
   events: JobEvent[]
+  startedDelivery?: number
 }
 
 export const journal = context + `
 local function save(job, event, worker)
+  if job.status ~= 'running' then job.startedDelivery = nil end
   job.updatedAt = now
   table.insert(job.events, {at = now, type = event, attempt = job.attempts,
     streamId = job.streamId, worker = worker, error = job.error})
@@ -78,6 +80,6 @@ export function enqueue(store: Store, request: Submission) {
 export async function lookup(store: Store, id: string) {
   const raw = await store.db.hGet(store.names.jobs, id)
   if (!raw) return null
-  const { prompt: _, events, ...job } = JSON.parse(raw) as RecordInRedis
+  const { prompt: _, startedDelivery: _delivery, events, ...job } = JSON.parse(raw) as RecordInRedis
   return { job, events }
 }

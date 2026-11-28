@@ -1,10 +1,12 @@
 import { journal } from "./jobs.ts"
-import { GROUP, type Store } from "./store.ts"
+import { context, GROUP, type Store } from "./store.ts"
 
 export interface Delivery {
   id: string
   streamId: string
   worker: string
+  // Redis counts deliveries even when a process dies before starting its model call.
+  deliveryCount: number
 }
 
 export interface Lease extends Delivery {
@@ -14,7 +16,8 @@ export interface Lease extends Delivery {
 
 function delivery(entry: { id: string, message: Record<string, string> }, worker: string): Delivery {
   if (!entry.message.job) throw new Error("Expected a job reference in the ready stream")
-  return { id: entry.message.job, streamId: entry.id, worker }
+  // XREADGROUP with '>' only returns previously undelivered entries.
+  return { id: entry.message.job, streamId: entry.id, worker, deliveryCount: 1 }
 }
 
 export async function receive(store: Store, worker: string, count: number) {
@@ -23,23 +26,41 @@ export async function receive(store: Store, worker: string, count: number) {
   return (streams?.[0]?.messages ?? []).map(entry => delivery(entry, worker))
 }
 
+// Read the PEL count in the same script as XAUTOCLAIM. A second claim under
+// the same consumer name could otherwise change the count before we read it.
+const claim = context + `
+local worker, idle, cursor, count = unpack(ARGV, 2)
+local page = redis.call('XAUTOCLAIM', ready, group, worker, idle, cursor, 'COUNT', count)
+local result = {page[1]}
+for _, entry in ipairs(page[2]) do
+  local streamId, fields = entry[1], entry[2]
+  local id
+  for i = 1, #fields, 2 do
+    if fields[i] == 'job' then id = fields[i + 1] end
+  end
+  if not id then return redis.error_reply('Expected a job reference in the ready stream') end
+  local pending = redis.call('XPENDING', ready, group, streamId, streamId, 1)
+  table.insert(result, {id = id, streamId = streamId, worker = worker, deliveryCount = pending[1][4]})
+end
+if page[3] and #page[3] > 0 then
+  redis.call('HINCRBY', counts, 'missingEntries', #page[3])
+end
+return cjson.encode(result)
+`
+
 export async function recover(store: Store, worker: string, count: number, idleMs: number, cursor = "0-0") {
-  const scan = await store.db.xAutoClaim(store.names.ready, GROUP, worker, idleMs, cursor, { COUNT: count })
-  if (scan.deletedMessages?.length) {
-    await store.db.hIncrBy(store.names.counts, "missingEntries", scan.deletedMessages.length)
-  }
-  return {
-    cursor: scan.nextId,
-    items: scan.messages.flatMap(entry => entry ? [delivery(entry, worker)] : [])
-  }
+  const [next, ...items] = await store.run<[string, ...Delivery[]]>(
+    claim, worker, String(idleMs), cursor, String(count)
+  )
+  return { cursor: next, items }
 }
 
 // A reclaimed entry can already belong to a different consumer before its
 // replacement has written anything to the job hash. Check the PEL itself.
 const owner = journal + `
-local id, entry, worker = ARGV[2], ARGV[3], ARGV[4]
+local id, entry, worker, delivery = ARGV[2], ARGV[3], ARGV[4], tonumber(ARGV[5])
 local pending = redis.call('XPENDING', ready, group, entry, entry, 1)
-if #pending ~= 1 or pending[1][2] ~= worker then return 'null' end
+if #pending ~= 1 or pending[1][2] ~= worker or pending[1][4] ~= delivery then return 'null' end
 local raw = redis.call('HGET', jobs, id)
 if not raw then return 'null' end
 local job = cjson.decode(raw)
@@ -60,37 +81,44 @@ end
 
 const start = owner + `
 if job.status ~= 'queued' and job.status ~= 'running' then return 'null' end
-if job.attempts >= tonumber(ARGV[5]) then
+-- A duplicate begin must not consume another attempt or bury a live last attempt.
+if job.status == 'running' and job.startedDelivery == delivery then return 'null' end
+if job.attempts >= tonumber(ARGV[6]) then
   bury('lease_exhausted')
   return 'null'
 end
 local event = job.status == 'running' and 'reclaimed' or 'started'
-job.status, job.worker = 'running', worker
+job.status, job.worker, job.startedDelivery = 'running', worker, delivery
 job.attempts = job.attempts + 1
 save(job, event, worker)
 return cjson.encode({attempt = job.attempts, prompt = job.prompt})
 `
 
+function deliveryArgs(item: Delivery) {
+  return [item.id, item.streamId, item.worker, String(item.deliveryCount)]
+}
+
 export async function begin(store: Store, item: Delivery, maxAttempts = 3): Promise<Lease | null> {
   const started = await store.run<{ attempt: number, prompt: string } | null>(
-    start, item.id, item.streamId, item.worker, String(maxAttempts)
+    start, ...deliveryArgs(item), String(maxAttempts)
   )
   return started && { ...item, ...started }
 }
 
-// Check the attempt too: the same consumer may reclaim its own expired entry.
+// A claim alone does not authorize settlement until begin records the delivery.
 export const fenced = owner + `
-if job.status ~= 'running' or job.worker ~= worker or job.attempts ~= tonumber(ARGV[5]) then
+if job.status ~= 'running' or job.worker ~= worker or job.startedDelivery ~= delivery
+    or job.attempts ~= tonumber(ARGV[6]) then
   return 'null'
 end
 `
 
 export function leaseArgs(lease: Lease) {
-  return [lease.id, lease.streamId, lease.worker, String(lease.attempt)]
+  return [...deliveryArgs(lease), String(lease.attempt)]
 }
 
 const finish = fenced + `
-job.status, job.output = 'succeeded', ARGV[6]
+job.status, job.output = 'succeeded', ARGV[7]
 job.worker = nil
 save(job, 'succeeded', worker)
 ack()

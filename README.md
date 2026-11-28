@@ -104,12 +104,14 @@ field, but a model may repeat input in its output.
    [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/) with `>`.
    The recovery cursor advances even on empty pages. Only unacknowledged entries remain
    eligible for takeover.
-3. [Lease checks](src/delivery.ts) inspect the pending owner with
-   [XPENDING](https://redis.io/docs/latest/commands/xpending/), then compare job, entry and
-   attempt. The same script either renews via
+3. [Lease checks](src/delivery.ts) read the owner and delivery count with
+   [XPENDING](https://redis.io/docs/latest/commands/xpending/), then check the job, stream ID and
+   attempt. Each claim changes the delivery count, even if the worker name stays the same.
+   Only starting a delivery consumes an attempt. The same script either renews via
    [XCLAIM JUSTID](https://redis.io/docs/latest/commands/xclaim/) or stores the result,
    [acknowledges the delivery](https://redis.io/docs/latest/commands/xack/) and deletes the
-   entry. A stale worker cannot renew or complete after another consumer takes over.
+   entry. A stale worker cannot renew or complete after takeover. A failed renewal aborts
+   the local HTTP call. The provider may still finish it.
 4. [Retries](src/retry.ts) use Redis time and a sorted set. Network failures, timeouts,
    HTTP 408, 429 and 5xx use exponential delays capped at 60 seconds. Other HTTP failures,
    malformed completions and exhausted attempts become dead letters. A crash while running

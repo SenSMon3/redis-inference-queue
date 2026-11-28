@@ -5,7 +5,7 @@ import type { Store } from "./store.ts"
 import type { ChatError } from "./chat.ts"
 
 const settle = fenced + `
-local code, delay = ARGV[6], tonumber(ARGV[7])
+local code, delay = ARGV[7], tonumber(ARGV[8])
 if delay == 0 then
   bury(code)
 else
