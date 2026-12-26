@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="-8 -7 510 189"
+     fill="none" stroke="#1b3933" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">Redis inference queue</title>
+  <desc id="desc">Worker A stops before saving a reply. Worker B takes over the pending job.</desc>
+  <style>
+    text {font:700 16px "Segoe UI",system-ui,sans-serif;text-anchor:middle;fill:#1b3933;stroke:none}
+    #jobLabel {font-size:12px}
+    #craneA {animation:stop 7.5s ease-in-out infinite}
+    #craneB {animation:lift 7.5s ease-in-out infinite}
+    #cordB {animation:rail 7.5s ease-in-out infinite}
+    #cordA {animation:retreat 7.5s ease-in-out infinite}
+    @keyframes retreat {0%,26%,100% {transform:none} 35%,91% {transform:translateX(-42px)}}
+    #box {opacity:0;animation:recover 7.5s ease-in-out infinite}
+    #wheels use {animation:roll 7.5s ease-in-out infinite}
+    #bang {animation:flash 7.5s ease-in-out infinite}
+    #success,#sparks {animation:done 7.5s steps(1) infinite}
+    @keyframes stop {
+      0%,22%,100% {transform:translate(165px,48px)}
+      24% {transform:translate(165px,54px)}
+      26% {transform:translate(165px,48px) rotate(-11deg)}
+      35%,91% {transform:translate(123px,48px) rotate(-11deg)}
+    }
+    @keyframes flash {
+      0%,24%,99% {opacity:0;transform:translate(205px,42px)}
+      26% {opacity:1;transform:translate(205px,42px)}
+      35%,91% {opacity:1;transform:translate(163px,42px) scale(.55)}
+    }
+    @keyframes done {0% {opacity:0} 83% {opacity:1}}
+    @keyframes roll {0% {transform:rotate(0)} 30%,69% {transform:rotate(350deg)} 83%,100% {transform:rotate(670deg)}}
+    @keyframes lift {
+      0%,33%,86%,100% {transform:translate(311px,48px)}
+      44% {transform:translate(205px,48px)}
+      49% {transform:translate(205px,55px)}
+      54% {transform:translate(205px,40px)}
+      66% {transform:translate(332px,40px)}
+      71% {transform:translate(332px,55px)}
+    }
+    @keyframes rail {0%,33%,86%,100% {transform:none} 44%,54% {transform:translateX(-106px)} 66%,71% {transform:translateX(21px)}}
+    @keyframes recover {
+      0% {opacity:0;transform:translate(92px,115px)}
+      5% {opacity:1;transform:translate(92px,115px)}
+      21% {transform:translate(165px,115px)}
+      30%,49% {transform:translate(205px,115px)}
+      54% {transform:translate(205px,100px)}
+      66% {transform:translate(332px,100px)}
+      71% {transform:translate(332px,115px)}
+      81% {opacity:1}
+      83%,100% {transform:translate(415px,115px);opacity:0}
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation:none !important } }
+  </style>
+  <rect x="-8" y="-7" width="510" height="189" rx="16" fill="#f3f8ef" stroke="none"/>
+  <defs>
+    <g id="gear">
+      <circle r="9" fill="#fff9eb"/><path d="M-4 0h8M0-4v8" stroke="#778f80" stroke-width="2"/>
+    </g>
+    <g id="load">
+      <path d="M-21 0v-27l13-8h28l3 6v29Z" fill="#ffca7c"/>
+      <path d="M-21-27h44m-26 0 3-8m-4 8v9h9v-9l4-8" fill="#fcf7dc"/>
+      <path d="M-15-8h8m-8 4h4"/>
+    </g>
+    <pattern id="floor" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0v8" stroke="#879a81" stroke-width="2"/></pattern>
+    <g id="claw">
+      <path d="M-21-6V8l10 9h22L21 8V-6" fill="#f7faf2"/>
+      <rect x="-29" y="-19" width="58" height="27" rx="7" fill="currentColor"/>
+      <path d="M-12 17l-15 11 5 11m34-22 15 11-5 11" stroke-width="4"/>
+      <circle cx="-18" cy="-6" r="3" fill="#fff"/>
+      <path d="M15-9h6m-6 6h6" stroke-width="1.7"/>
+    </g>
+  </defs>
+  <circle cx="244" cy="90" r="82" stroke="none" fill="#e1ecdd"/>
+  <path d="M14 159h467m-359 8h86m163 0h66M20 102h45m309-71h68m-28 7h14" stroke="#92aa9b" stroke-width="1.4"/>
+  <path d="M107 15h258v9H107z" fill="#bed5c3"/>
+  <path d="M142 24h179v7H142Z" fill="url(#floor)"/>
+  <path id="cordA" d="M165 24V46" stroke-width="6"/>
+  <path id="cordB" d="M311 24V46" stroke-width="6"/>
+  <g id="craneA" transform="translate(165 48) rotate(-11)" color="#fda778">
+    <use href="#claw"/><text y="0">A</text>
+  </g>
+  <g id="craneB" transform="translate(311 48)" color="#74d6aa">
+    <use href="#claw"/><text y="0">B</text>
+  </g>
+  <g id="bang" transform="translate(205 42)">
+    <path d="M-3-17 8-17 3-5h8l-14 22 2-15h-10z" fill="#f17d46"/>
+    <path d="M14 5l8 3m-8-18 7-5" stroke="#af4b2b"/>
+  </g>
+  <path d="M57 143v14h17v-14m337 0v14h17v-14" fill="#657966"/>
+  <rect x="27" y="117" width="433" height="28" rx="14" fill="#b2cbb9" stroke-width="3"/>
+  <g id="wheels">
+      <g transform="translate(46 131)"><use href="#gear"/></g>
+      <g transform="translate(79 131)"><use href="#gear"/></g>
+      <g transform="translate(112 131)"><use href="#gear"/></g>
+      <g transform="translate(145 131)"><use href="#gear"/></g>
+      <g transform="translate(178 131)"><use href="#gear"/></g>
+      <g transform="translate(211 131)"><use href="#gear"/></g>
+      <g transform="translate(244 131)"><use href="#gear"/></g>
+      <g transform="translate(277 131)"><use href="#gear"/></g>
+      <g transform="translate(310 131)"><use href="#gear"/></g>
+      <g transform="translate(343 131)"><use href="#gear"/></g>
+      <g transform="translate(376 131)"><use href="#gear"/></g>
+      <g transform="translate(409 131)"><use href="#gear"/></g>
+      <g transform="translate(442 131)"><use href="#gear"/></g>
+    </g>
+  <path d="M35 116h418" stroke-width="3"/>
+  <g id="store" transform="translate(54 63)">
+    <path d="M-27 22l27 10 27-10v8L0 40l-27-10Z" fill="#cc4b3d"/>
+    <path d="M-27 12l27 10 27-10v8L0 30l-27-10Z" fill="#ee6552"/>
+    <path d="M-27 2 0-8 27 2v8L0 20l-27-10Z" fill="#f68662"/>
+    <path d="M-27 2 0 11 27 2M-11 2l9 2 11-4" stroke="#771f1b" stroke-width="1.7"/>
+    <text x="0" y="-18">Redis</text>
+  </g>
+  <g transform="translate(431 82)">
+    <path d="M-25-8h50v39h-50Z" fill="#fdfaea"/>
+    <path d="M-31-8l7-10h47l8 10H7v6H-7v-6Z" fill="#b4d9c3"/>
+    <g id="success"><circle cy="13" r="12" fill="#0a795a"/><path d="M-6 13l5 5 8-10" stroke="white" stroke-width="3"/></g>
+  </g>
+  <g id="box" transform="translate(411 112)"><use href="#load"/><text x="9" y="-6" id="jobLabel">01</text></g>
+  <g id="sparks" stroke="#17865d" stroke-width="2.5"><path d="M415 55l-5-7m21 4v-9m16 12 5-7"/></g>
+</svg>
