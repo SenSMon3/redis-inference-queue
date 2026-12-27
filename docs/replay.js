@@ -39,7 +39,7 @@ const t = locale.text
     return [wheel, 46 + i * 33]
   })
   const show = (id, on) => { byId(id).style.visibility = on ? "visible" : "hidden" }
-  function conveyor(p) {
+  function conveyor(p, index) {
     const frame = trace.frames[index]
     const split = index >= 5
     const recovered = index === 4
@@ -106,7 +106,7 @@ const t = locale.text
     ]
     if(byId("cue").textContent!==captions[index])text("cue",captions[index])
   }
-  const belt = illustration(byId("motion"),conveyor,3650)
+  const belt = illustration(byId("motion"), p => conveyor(p, index), 3650)
   byId("how").onclick=()=>{ byId("instructions").open=true }
   const moments = [
     ["One prompt enters Redis.", "一条请求进入 Redis。"],
@@ -247,13 +247,181 @@ const t = locale.text
     steps.append(button)
   })
   document.addEventListener("keydown", event => {
+    if (document.body.dataset.view !== "trace" || event.defaultPrevented) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault()
       seek(index + (event.key === "ArrowLeft" ? -1 : 1))
     }
   })
-  document.addEventListener("languagechange",draw)
   text("version", "Redis " + trace.redis)
-  draw()
+  startLab()
+
+  function startLab() {
+    const root = document.body
+    const media = matchMedia("(prefers-reduced-motion: reduce)")
+    const controls = byId("action")
+    const watch = byId("watch")
+    const states = ["working", "crashed", "claimed", "rejected", "saved"]
+    const params = new URLSearchParams(location.search)
+    const ready = trace.frames[1]
+    const done = trace.frames[4]
+    const delay = (trace.visibilityMs / 1000).toLocaleString("en-US") + " s"
+    let state = 0, auto = false, animation = 0, advanceTimer = 0
+    let progress = 0, started = 0, refused = false
+    const durations = [880,630,850,520,1100]
+
+    const scenes = [
+      [
+        ["A has the answer", "A 收到了模型的回答"],
+        ["Cut the power before A saves it.", "趁 A 还没保存，切断它的电源。"],
+        ["Cut power to A", "让 A 断电"],
+        "M13 2 4 14h7l-1 8 10-13h-8z"
+      ], [
+        ["The job is still pending", "任务还在等确认"],
+        ["After " + delay + " of inactivity, B can claim it.", "消息空闲 " + trace.visibilityMs / 1000 + " 秒后，B 可以接手。"],
+        ["Claim with B", "让 B 接手"],
+        "M4 12h16m-7-7 7 7-7 7"
+      ], [
+        ["B owns the job now", "B 已接手这条任务"],
+        ["Try submitting A’s first answer with its old lease.", "假如 A 只是卡住了，现在还能提交原来的回答吗？"],
+        ["Try A’s answer", "试着提交 A 的回答"],
+        "M9 4H4v5m0-5 7 7m3-6a8 8 0 1 1-9 10"
+      ], [
+        ["A’s write was rejected", "A 的写入被拒绝"],
+        ["The owner changed. Redis still needs B’s answer.", "任务已经转给 B，旧凭据不能写入结果。"],
+        ["Save B’s answer", "保存 B 的回答"],
+        "m4 12 5 5L20 6"
+      ], [
+        ["Only B’s answer was saved", "只有 B 的回答写入了 Redis"],
+        ["B called the model again and acknowledged the job.", "B 重新请求模型，保存新回答并确认消息。"],
+        ["Start over", "再试一次"],
+        "M3 11a9 9 0 1 1 2 7M3 4v7h7"
+      ]
+    ]
+
+    function watchLabel() {
+      const value = auto ? t("Pause", "暂停") : state === 0 || state === 4 ? t("Watch", "看演示") : t("Continue", "继续播放")
+      text("watchLabel", value)
+      watch.setAttribute("aria-pressed", String(auto))
+      byId("watchIcon").setAttribute("d", auto ? "M7 5v14M17 5v14" : "m6 4 13 8-13 8z")
+      root.dataset.playing = String(auto)
+    }
+
+    function update() {
+      const [title, note, action, icon] = scenes[state]
+      text("moment", t("Whose answer gets saved?", "谁能写回结果？"))
+      text("turn", t(...title))
+      text("why", t(...note))
+      text("actionLabel", t(...action))
+      byId("actionIcon").setAttribute("d", icon)
+      byId("saveDirect").hidden = state !== 2
+      root.dataset.state = states[state]
+      text("jobRef", ready.jobs[0].id.slice(0,8))
+      text("owner", ["A",t("A · off","A · 离线"),"B","B","—"][state])
+      text("pending", state < 4 ? ready.health.queue.pending : done.health.queue.pending)
+      text("callCount", state < 4 ? ready.calls : done.calls)
+      text("saved", state < 4 ? "0" : "1 · B")
+      watchLabel()
+    }
+
+    function paint(fraction) {
+      const ease = x => x*x*(3-2*x)
+      const k = ease(fraction)
+      const phase = [.35*k, .35+.65*k, .25*k, .25, .25+.75*k][state]
+      conveyor(phase, state < 2 ? 1 : 4)
+      show("expired", state === 3 || (state === 4 && refused))
+      show("written", state === 4 && fraction > .8)
+      if (state >= 3 && refused) {
+        const kick = state === 3 ? Math.sin(Math.PI*fraction) : 0
+        byId("expired").setAttribute("transform","translate("+(120+43*kick)+" "+(96-12*kick)+") rotate(-7)")
+      }
+      if (state >= 2) {
+        show("bang", false)
+        byId("craneA").style.color = "#c1cdc5"
+      }
+    }
+
+    function animate(now) {
+      progress = media.matches ? 1 : Math.max(0,Math.min(1,(now-started)/durations[state]))
+      paint(progress)
+      if (progress < 1) animation = requestAnimationFrame(animate)
+    }
+
+    function plan() {
+      clearTimeout(advanceTimer)
+      if (!auto || document.hidden) return
+      advanceTimer = setTimeout(() => go(state + 1, true), [1850,1950,2300,2100][state])
+    }
+
+    function go(next, playing = false) {
+      cancelAnimationFrame(animation)
+      state = next % scenes.length
+      auto = playing && state !== 4
+      if (!state) refused = false
+      if (state === 3) refused = true
+      update()
+      started = performance.now()
+      animate(started)
+      plan()
+    }
+
+    function view(lab) {
+      const switched = root.dataset.view !== (lab ? "lab" : "trace")
+      if (switched) {
+        stop()
+        auto = false
+        clearTimeout(advanceTimer)
+        cancelAnimationFrame(animation)
+      }
+      root.dataset.view = lab ? "lab" : "trace"
+      byId("labTab").setAttribute("aria-pressed",String(lab))
+      byId("traceTab").setAttribute("aria-pressed",String(!lab))
+      for (const id of ["ledger","labNote","labCaption"]) byId(id).hidden = !lab
+      for (const id of ["player","history","traceCaption"]) byId(id).hidden = lab
+      text("eyebrow", lab ? t("Handoff lab","接管实验") : t("Recorded experiment","实验回放"))
+      belt.enable(!lab)
+      if (lab) {
+        update()
+        if (switched) { progress = 1; paint(progress) }
+      } else {
+        show("expired", false)
+        show("written", false)
+        draw()
+      }
+    }
+    controls.onclick = () => go(state + 1)
+    byId("saveDirect").onclick = () => { go(4); controls.focus({preventScroll:true}) }
+    byId("craneA").onclick = () => {
+      if (root.dataset.view === "lab" && (state === 0 || state === 2)) go(state + 1)
+    }
+    byId("craneB").onclick = () => {
+      if (root.dataset.view === "lab" && state > 0 && state < 4) go(state === 1 ? 2 : 4)
+    }
+    watch.onclick = () => {
+      if (state === 4) return go(0, true)
+      auto = !auto
+      cancelAnimationFrame(animation)
+      if (auto && progress < 1) {
+        started = performance.now() - progress * durations[state]
+        animation = requestAnimationFrame(animate)
+      }
+      watchLabel()
+      plan()
+    }
+    byId("labTab").onclick = () => view(true)
+    byId("traceTab").onclick = () => view(false)
+    document.addEventListener("languagechange", () => view(root.dataset.view === "lab"))
+    document.addEventListener("visibilitychange", plan)
+    media.addEventListener("change", () => {
+      if (!media.matches || root.dataset.view !== "lab") return
+      auto = false
+      cancelAnimationFrame(animation)
+      paint(1)
+      watchLabel()
+      plan()
+    })
+    view(true)
+    go(0, params.get("play") === "1")
+  }
 })()

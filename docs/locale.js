@@ -43,6 +43,7 @@ const locale = (() => {
 // One clock for the drawing and its caption. The page's recording stays untouched.
 function illustration(button, draw, duration = 8000) {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let enabled = false;
   let running = !reduce.matches;
   let phase = running ? 0 : 1;
   let handle = 0, origin = 0;
@@ -53,6 +54,7 @@ function illustration(button, draw, duration = 8000) {
   }
   function update() {
     cancelAnimationFrame(handle);
+    if (!enabled) return;
     const action = running ? locale.text("Pause", "暂停")
       : phase >= 1 ? locale.text("Replay", "重播") : locale.text("Play", "播放");
     button.textContent = action;
@@ -77,6 +79,10 @@ function illustration(button, draw, duration = 8000) {
   document.addEventListener("languagechange", update);
   reduce.addEventListener("change", () => { if (reduce.matches) seek(1); });
   return {
+    enable(active) {
+      enabled = active;
+      update();
+    },
     start(ms = duration) {
       duration = ms;
       phase = running ? 0 : 1;

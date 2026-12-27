@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23087454' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='m2 6 10-4 10 4-10 4L2 6Zm0 6 10 4 10-4M2 18l10 4 10-4'/%3E%3C/svg%3E">
-  <title data-cn="Redis 推理队列 · 故障回放">Worker crash replay · Redis inference queue</title>
+  <title data-cn="Redis 推理队列 · 进程接管">Worker handoff · Redis inference queue</title>
   <meta name="description" content="Step through a Redis Streams worker crash, automatic recovery and manual replay recorded with local chat workers.">
   <link rel="stylesheet" href="style.css">
+  <script defer src="trace.js"></script>
   <script defer src="locale.js"></script>
-  <!-- playback -->
+  <script defer src="replay.js"></script>
 </head>
-<body>
+<body data-view="lab" data-state="working">
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="stack" viewBox="0 0 24 24">
       <path d="m2 6 10-4 10 4-10 4L2 6Zm0 6 10 4 10-4M2 18l10 4 10-4"/>
@@ -73,25 +74,21 @@
       <nav><a href="#instructions" id="how" data-cn="本地运行">Run locally</a><a href="https://github.com/SenSMon3/redis-inference-queue" data-cn="源码 ↗">Source ↗</a><button type="button" id="language" lang="zh-CN">中文</button></nav>
     </div>
   </header>
-  <main id="instructions" class="wrap">
-    <section id="run">
-      <h1 data-cn="在本机录一次进程交接">Record a worker handoff</h1>
-      <p data-cn="进程 A 拿到回答，没来得及保存就退出了。运行实验，看 B 怎么接手。">Worker A exits before saving the answer. Run the experiment to see how B picks up the same job.</p>
-      <p data-cn="准备 Node.js 22.18+ 或 24，以及一台临时的 Redis 7+。在仓库根目录运行以下命令。">Use Node.js 22.18+ or 24 and a disposable Redis 7+ instance. Run these commands from the repository root.</p>
-      <pre><code>npm ci
-export REDIS_URL=redis://127.0.0.1:6379/0
-npm run experiment -- --write</code></pre>
-      <p><span data-cn="PowerShell 用户把第二行换成">In PowerShell, replace the second line with</span> <code>$env:REDIS_URL = 'redis://127.0.0.1:6379/0'</code></p>
-      <p data-cn="运行结束后，打开 docs/replay.html 看回放。原始数据保存在 docs/trace.js。">Open docs/replay.html after the run. The raw recording is in docs/trace.js.</p>
-    </section>
-  </main>
-  <template id="player">
   <main class="wrap">
     <div class="intro">
-      <div><p class="label"><span class="record"></span><span data-cn="实验回放">Recorded experiment</span> <span id="version"></span></p>
-      <h1 id="moment"></h1></div>
+      <div class="heading">
+        <div>
+          <p class="label"><span class="record"></span><span id="eyebrow"></span><span id="version"></span></p>
+          <h1 id="moment"></h1>
+        </div>
+        <div class="view-picker" role="group" aria-label="View" data-cn-label="视图">
+          <button type="button" id="labTab" aria-pressed="true" data-cn="动手试试">Try it</button>
+          <button type="button" id="traceTab" aria-pressed="false" data-cn="8 步实测记录">8 recorded steps</button>
+        </div>
+      </div>
 <figure class="factory" data-cn-label="队列分拣线" aria-label="Job conveyor">
-  <svg viewBox="0 0 494 176" aria-hidden="true">
+  <div class="belt-frame">
+  <svg class="belt" viewBox="0 0 494 176" aria-hidden="true">
     <defs>
       <g id="gear">
         <circle r="9" fill="#fff9eb"/><path d="M-4 0h8M0-4v8" stroke="#778f80" stroke-width="2"/>
@@ -117,9 +114,11 @@ npm run experiment -- --write</code></pre>
     <path id="cordA" d="M165 24V46" stroke-width="6"/>
     <path id="cordB" d="M311 24V46" stroke-width="6"/>
     <g id="craneA" color="#fda778">
+      <rect class="hit" x="-35" y="-23" width="70" height="65" rx="15"/>
       <use href="#claw"/><text y="0">A</text>
     </g>
     <g id="craneB" color="#74d6aa">
+      <rect class="hit" x="-35" y="-23" width="70" height="65" rx="15"/>
       <use href="#claw"/><text y="0">B</text>
     </g>
     <g id="bang" transform="translate(205 42)">
@@ -153,16 +152,48 @@ npm run experiment -- --write</code></pre>
     </g>
     <g id="delayed"><use href="#load"/><circle cx="17" cy="-27" r="12" fill="#fff8de"/><path d="M17-34v7l6 2"/></g>
     <g id="dead"><use href="#load"/><path d="M-8-21 7-6M-8-6 7-21" stroke="#bf3725" stroke-width="4"/></g>
+    <g id="expired" visibility="hidden">
+      <path d="M-24 -12h45l4 5v20h-49Z" fill="#fff0e4" stroke="#aa381c" stroke-dasharray="4 3"/>
+      <text y="6">A</text>
+      <g transform="translate(21 -12)" stroke="#ad3119">
+        <circle r="11" fill="#ef6641"/><path d="M-4-4l8 8m-8 0 8-8" stroke="white"/>
+      </g>
+    </g>
+    <g id="written" visibility="hidden" transform="translate(430 52)">
+      <rect x="-15" y="-15" width="30" height="22" rx="6" fill="#9cedc1"/>
+      <text y="2">B</text>
+    </g>
   </svg>
-  <figcaption>
+  </div>
+  <figcaption id="traceCaption" hidden>
     <button id="motion"></button>
     <span id="cue"></span>
     <button id="jump"></button>
   </figcaption>
+  <figcaption id="labCaption">
+    <div class="live-copy" role="status" aria-atomic="true">
+      <strong id="turn"></strong><p id="why"></p>
+    </div>
+    <div class="take-action">
+      <button id="saveDirect" type="button" data-cn="直接写入 B 的结果" hidden>Save B instead</button>
+      <button id="action" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="actionIcon" d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg><span id="actionLabel"></span></button>
+      <button id="watch" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="watchIcon" d="m6 4 13 8-13 8z"/></svg><span id="watchLabel"></span></button>
+    </div>
+  </figcaption>
 </figure>
     </div>
     <noscript>This local replay requires JavaScript. The full recording is available in <a href="trace.js">trace.js</a>.</noscript>
-    <section class="player" aria-label="Recorded queue experiment" data-cn-label="任务队列实验回放">
+    <section id="ledger" aria-label="Job 01" data-cn-label="任务 01">
+      <div class="ledger-head"><span>JOB 01</span><span id="jobRef"></span></div>
+      <dl>
+        <div><dt data-cn="当前持有者">Owner</dt><dd id="owner"></dd></div>
+        <div><dt data-cn="待确认">Pending</dt><dd id="pending"></dd></div>
+        <div><dt data-cn="模型调用">Model calls</dt><dd id="callCount"></dd></div>
+        <div><dt data-cn="写入结果">Saved</dt><dd id="saved"></dd></div>
+      </dl>
+    </section>
+    <p class="lab-note" id="labNote"><span data-cn="交互模拟。A 的迟到写入取自">Simulation. The late write follows the </span><a href="https://github.com/SenSMon3/redis-inference-queue/blob/main/test/redis/recovery.test.ts" data-cn="接管测试">recovery test</a><span data-cn="，实测中 A 已退出。">. In the recording, A exited.</span></p>
+    <section class="player" id="player" hidden aria-label="Recorded queue experiment" data-cn-label="任务队列实验回放">
       <div class="console">
         <div class="controls">
           <div class="transport">
@@ -175,7 +206,7 @@ npm run experiment -- --write</code></pre>
         <dl class="metrics" id="metrics"></dl>
       </div>
     </section>
-    <details class="inspect">
+    <details class="inspect" id="history" hidden>
       <summary data-cn="查看处理流程和任务记录">Inspect workers and job history</summary>
       <div class="scene">
         <div class="caption" aria-live="polite" aria-atomic="true">
@@ -229,6 +260,5 @@ npm run experiment -- --write</code></pre>
     </details>
   </main>
   <footer class="wrap"><span>Redis inference queue</span><a href="trace.js" data-cn="查看回放数据 ↗">View the recording ↗</a></footer>
-  </template>
 </body>
 </html>

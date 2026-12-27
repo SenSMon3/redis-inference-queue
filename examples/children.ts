@@ -21,7 +21,7 @@ export async function readAfterExit(config: Settings, ids: string[]) {
 }
 
 export function launch(config: Settings, consumer: "worker-a" | "worker-b") {
-  const options: import("node:child_process").ForkOptions & { windowsHide: boolean } = {
+  const child = fork(new URL("./lab-worker.ts", import.meta.url), [consumer], {
     windowsHide: true,
     execArgv: [],
     env: {
@@ -33,8 +33,7 @@ export function launch(config: Settings, consumer: "worker-a" | "worker-b") {
       RETRY_MS: String(config.retryMs),
       VISIBILITY_MS: String(config.visibilityMs)
     }
-  }
-  const child = fork(new URL("./lab-worker.ts", import.meta.url), [consumer], options)
+  })
   const exited = new Promise<number | null>((resolve, reject) => {
     child.once("exit", resolve)
     child.once("error", reject)

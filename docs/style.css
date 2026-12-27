@@ -319,3 +319,128 @@ html:lang(zh-CN) .caption h2 {font:650 clamp(1.45rem,2vw,1.9rem)/1.3 system-ui,s
   .demo-links .demo-switch { border: none; padding: 0 5px }
   .demo-links .demo-list { width: min(100%, 335px); top: calc(100% + 3px) }
 }
+
+/* The lab is a separate interaction. The eight recorded frames stay in the player. */
+[hidden] { display: none !important; }
+.heading,.view-picker,.take-action,#ledger,#ledger dl,.ledger-head { display:flex; align-items:center; }
+.heading { justify-content:space-between; gap:16px; margin-bottom:18px; }
+.heading #moment { margin:7px 0 0; font:700 clamp(28px,3.3vw,43px)/1.2 "Segoe UI",system-ui,sans-serif; letter-spacing:-.046em; }
+html:lang(zh-CN) .heading #moment {letter-spacing:-.025em;}
+.view-picker { flex:none; background:#e5eae1; border-radius:12px; padding:4px; gap:3px; }
+.view-picker button { padding:7px 16px; min-height:36px; border-radius:9px; font-size:14px; font-weight:620; color:var(--soft); }
+.view-picker button:is(:hover,[aria-pressed=true]) {color:var(--green);}
+.view-picker button[aria-pressed=true] { background:#fff; box-shadow:0 1px 4px #1d393027; }
+.factory { padding:0; overflow:hidden; background:linear-gradient(115deg,#f4faee,#e2efde); box-shadow:0 8px 20px #17372206; }
+.belt-frame { background:radial-gradient(#4f835937 1px,transparent 1.3px) center / 18px 18px; padding:12px 20px 10px; }
+.factory .belt { width:min(100%,790px); }
+.belt .hit {fill:transparent;stroke:transparent;}
+body[data-view=lab]:is([data-state=working],[data-state=claimed]) #craneA,
+body[data-view=lab]:is([data-state=crashed],[data-state=claimed],[data-state=rejected]) #craneB { cursor:pointer; }
+.belt [id^=crane][style]:hover .hit { stroke:#476856; stroke-dasharray:4 4; }
+body[data-view=trace] .belt .hit {display:none;}
+.factory figcaption {background:#fafff8e8;padding:18px clamp(14px,2vw,30px);margin:0;min-height:104px;gap:20px;}
+#traceCaption { min-height:70px; padding-block:13px; }
+#labCaption { display:flex; }
+.live-copy {font-size:15px;}
+.live-copy strong {display:block;font-size:clamp(19px,1.6vw,24px);font-weight:670;letter-spacing:-.022em;line-height:1.28;}
+.live-copy p {margin-top:4px;color:#446258;line-height:1.45;}
+.take-action { gap:10px;flex:none; }
+.factory .take-action button { min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:11px;white-space:nowrap;padding:10px 16px;min-width:0;}
+.take-action svg {width:19px;height:19px;stroke:currentColor;stroke-width:2;flex:none;margin:0;}
+#watchIcon {stroke-width:2.7;}
+#action {background:#08604a;border-color:#08604a;color:#fff;box-shadow:0 2px 0 #044434;font-weight:700;}
+body[data-state=working] #action {background:#b7391c;border-color:#b7391c;box-shadow:0 2px 0 #902e14;}
+body[data-state=working] #actionIcon {fill:#ffe699;stroke:#ffe699;}
+body[data-state=claimed] #action {background:#994013;border-color:#994013;box-shadow:0 2px 0 #71330f;}
+body:is([data-state=rejected],[data-state=crashed]) .live-copy strong {color:#9b3818;}
+#watch {background:transparent;border:0;font-size:.92rem;}
+#watch:hover {background:#e1eee3;}
+#action:active {box-shadow:none;transform:translateY(2px);}
+#saveDirect {font-size:14px;}
+#ledger {background:#163932;color:#f7fbef;border-radius:16px;padding:18px 10px;box-shadow:0 6px 12px #132c2010;}
+#ledger dl { flex:1; }
+.ledger-head { flex-direction:column;gap:3px;flex:0 0 18%;font:600 17px var(--mono); }
+#jobRef { color:#a6cbc0;font-size:13px;font-weight:400; }
+#ledger dl>div {text-align:center;flex:1;border-left:1px solid #426359;}
+#ledger dt {font-size:13px;color:#c2dcd0;}
+#ledger dd {font:600 22px/1.35 var(--mono);margin-top:2px;}
+#ledger #saved { color:#94f4b6; }
+body[data-state=crashed] #owner {color:#ffb697;font-size:18px;}
+.lab-note { color:var(--soft);font-size:14px;margin:16px 0 19px;text-align:center; }
+.lab-note a {color:var(--green);}
+#history {margin-top:20px;}
+.inspect {padding-block:6px;border-bottom:none;}
+@media(max-width:960px){
+  .factory #labCaption {gap:12px;flex-direction:column;align-items:stretch;}
+  .take-action {justify-content:flex-start;}
+  .heading #moment {font-size:clamp(24px,4vw,32px);}
+  .heading {gap:10px;}
+  .view-picker button {font-size:13px;padding-inline:10px;}
+  .live-copy {font-size:14px;}
+  .take-action {font-size:14px;}
+}
+@media(max-width:740px){
+  .heading {display:grid;gap:14px;margin-bottom:14px;}
+  .intro {padding:18px 0 12px;}
+  .view-picker {width:fit-content;padding:3px;}
+  .view-picker button {min-height:33px;padding:5px 13px;}
+  .factory figcaption {padding:14px;}
+  .factory .take-action button {padding:9px 11px;min-height:42px;}
+  .belt-frame {padding:10px 4px 3px;}
+  #ledger {padding:13px 3px;}
+  #ledger dl>div:first-child {border-left:none;}
+  #ledger dd {font-size:19px;}
+  .ledger-head {display:none;}
+  .lab-note {font-size:13px;margin:13px 0;text-align:left;}
+  .take-action {flex-wrap:wrap;gap:6px;}
+  #action {flex:1;}
+  #watch {font-size:13px;}
+  #saveDirect {order:3;flex-basis:100%;font-size:13px;padding:5px;}
+  #turn {font-size:18px;}
+  .live-copy p {font-size:14px;}
+  .factory #traceCaption {gap:8px;padding:10px 12px;}
+  .factory #traceCaption button {min-height:38px;}
+}
+@media(max-width:480px){
+  #ledger dt {font-size:12px;}
+  body[data-state=crashed] #owner {font-size:14px;line-height:25px;}
+  .heading #moment {font-size:clamp(21px,6.1vw,27px);}
+  .factory .take-action button {padding:8px;gap:6px;}
+  .factory #watch {padding:8px 4px;}
+  .take-action {font-size:13px;}
+  .take-action svg {width:16px;height:16px;}
+  .lab-note {font-size:12px;}
+}
+@media (max-height:720px) and (min-width:961px){
+  .belt-frame {padding-block:6px;}
+  .factory .belt {width:min(100%,645px);}
+  .intro {padding:15px 0 10px;}
+  .heading {margin-bottom:13px;}
+  .factory figcaption {min-height:92px;padding-block:13px;}
+}
+@media (min-width:620px) and (max-height:500px) {
+  .wrap {width:96%;}
+  header .top {min-height:48px;flex-wrap:nowrap;padding:0;gap:16px;}
+  header .demo-links {order:0;flex:1 1 auto;gap:10px;justify-content:start;margin:0;font-size:12px;border:none;padding:0;}
+  header .demo-links::before,header nav a {display:none;}
+  .brand {font-size:14px;}
+  .intro {padding:8px 0;}
+  .heading {display:flex;margin:0 0 8px;}
+  .heading .label {display:none;}
+  .heading #moment {font-size:21px;margin:0;}
+  .view-picker {padding:2px;}
+  .view-picker button {min-height:32px;padding:6px 10px;font-size:12px;}
+  body[data-view=lab] .factory {display:grid;grid-template-columns:1.24fr 1fr;}
+  .belt-frame {display:grid;align-items:center;padding:5px;}
+  .factory #labCaption {justify-content:center;align-items:stretch;gap:10px;padding:12px;border:0;border-left:1px solid #c5d6c4;}
+  .live-copy {font-size:13px;}
+  #turn {font-size:17px;}
+  .take-action {font-size:12px;flex-wrap:wrap;gap:6px;}
+  .factory .take-action button {min-height:36px;gap:5px;padding:7px;}
+  .factory #watch {font-size:12px;padding-inline:4px;}
+  .factory #saveDirect {order:3;flex-basis:100%;font-size:12px;min-height:32px;padding:4px;}
+  #ledger {padding-block:8px;}
+  #ledger dd {font-size:17px;}
+  #ledger dt,.lab-note {font-size:12px;}
+  .lab-note {margin-block:10px;}
+}

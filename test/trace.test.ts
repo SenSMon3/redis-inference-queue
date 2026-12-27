@@ -1,17 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import type { scenario } from "../examples/scenario.ts"
 
-const recording = new URL("../docs/trace.js", import.meta.url)
-if (existsSync(recording)) test("the offline replay preserves observed queue depth, timestamps and result counts", async () => {
-  const source = await readFile(recording, "utf8")
+test("the offline replay preserves observed queue depth, timestamps and result counts", async () => {
+  const source = await readFile(new URL("../docs/trace.js", import.meta.url), "utf8")
   const trace = JSON.parse(source.replace(/^window\.QUEUE_TRACE = /, "")) as Awaited<ReturnType<typeof scenario>>
-  checkRecording(trace)
-})
-
-export function checkRecording(trace: Awaited<ReturnType<typeof scenario>>) {
   assert.equal(trace.exit, 86)
   assert.deepEqual(trace.frames.map(frame => frame.step),
     ["accepted", "crashed", "duplicate", "conflict", "recovered", "split", "retried", "replayed"])
@@ -40,4 +34,4 @@ export function checkRecording(trace: Awaited<ReturnType<typeof scenario>>) {
   assert.equal(trace.frames.at(-1)?.calls, 6)
   assert.equal(trace.readback.pending, 0)
   assert.deepEqual(trace.readback.jobs, trace.frames.at(-1)?.jobs.map(({ id, status, output }) => ({ id, status, output })))
-}
+})

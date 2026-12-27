@@ -6,5 +6,3 @@ node_modules/
 coverage/
 .DS_Store
 *.tsbuildinfo
-/docs/trace.js
-/docs/replay.html

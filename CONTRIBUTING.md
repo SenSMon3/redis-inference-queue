@@ -26,5 +26,5 @@ pause before the new worker starts its model call and let the old one try to
 renew or finish. Include the stream ID, delivery count and attempt number in
 a report. Replace prompts and outputs with short fixtures.
 
-Run `npm run experiment -- --write` and open `docs/replay.html` to review your run.
-Run `npm test` again to verify the saved `docs/trace.js`.
+Regenerate the [browser trace](docs/trace.js) with `npm run experiment -- --write`
+only when the example itself changes.
