@@ -1,120 +1,102 @@
 # Redis 推理队列
 
-向 `POST /jobs` 提交提示词，记下任务 ID 和响应头里的 `Location` 就可以断开连接。后台的 TypeScript worker 负责调用兼容 OpenAI 的模型服务，Redis Streams 记录还没处理完的任务。
+用 TypeScript 写的异步推理队列。客户端通过 HTTP 提交提示词，拿到任务 ID 后就可以断开连接，稍后再查结果。worker 调用兼容 OpenAI 的 Chat Completions 接口，重启后能从 Redis Streams 接手未完成的任务。
 
-[English](README.md) · [回放任务交接](https://sensmon3.github.io/redis-inference-queue/?lang=zh) · [同一张工单提交两次](https://sensmon3.github.io/demos/refund/?lang=zh) · [实验代码](examples/experiment.ts)
+[English](README.md) · [任务接管演示](https://sensmon3.github.io/redis-inference-queue/?lang=zh) · [配置示例](.env.example)
 
-## 提交第一条任务
+## 提交任务
 
-需要 npm、Node.js 24（或 22.x，最低 22.18）和 Redis 7+。用 Docker 的话，运行 `docker run --rm -p 127.0.0.1:6379:6379 redis:7.2-alpine` 启动临时实例。
+需要 Node.js 24 或更高版本，22.x 系列从 22.18 起也可以。准备一个测试用的 Redis 7 或更高版本。用 Docker 可以直接运行 `docker run --rm -p 127.0.0.1:6379:6379 redis:7.2-alpine`。
 
-运行 `npm ci`，把 [.env.example](.env.example) 复制为 `.env`。
+在仓库根目录执行 `npm ci`，把 [.env.example](.env.example) 复制为 `.env`。先用本地回显服务，把 `OPENAI_BASE_URL` 改成 `http://127.0.0.1:18313/v1`，密钥留空。
 
-- 模拟服务需要另开终端运行 `npm run mock`，在 `.env` 里设置 `OPENAI_BASE_URL=http://127.0.0.1:18313/v1`，密钥留空。
-- 本地网关的默认地址是 `http://127.0.0.1:8311/v1`，模型名是 `local-chat`。
-
-API 和 worker 各用一个终端启动。
+打开三个终端，每个终端运行一行。
 
 ```sh
+npm run mock
 node --env-file=.env src/api.ts
 node --env-file=.env src/worker.ts
 ```
 
-如果已经导出了环境变量，也可以用 `npm start` 和 `npm run worker`。这两个 npm 脚本不会自己读 `.env`。
+再开一个终端提交请求。
 
 ```sh
 curl -i http://127.0.0.1:8312/jobs \
-  -H 'Content-Type: application/json' -H 'Idempotency-Key: brief-01' \
-  -d '{"prompt":"Summarize why delivery ownership matters in one sentence."}'
-
-curl http://127.0.0.1:8312/batches \
-  -H 'Content-Type: application/json' -H 'Idempotency-Key: review-01' \
-  -d '{"prompts":["retry: busy","dead: bad input"]}'
-
-curl http://127.0.0.1:8312/health
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: brief-01' \
+  -d '{"prompt":"Summarize the release notes."}'
 ```
 
-第一条请求返回 `{"id":"…","deduplicated":false}`，轮询 `Location` 里的地址即可查结果。批量接口按输入顺序返回 `ids`。模拟服务首次收到以 `retry:` 或 `dead:` 开头的提示词时，会分别返回 429 或 400。
+第一次请求返回 `202 Accepted`。把响应头 `Location` 里的 `/jobs/…` 拼在 `http://127.0.0.1:8312` 后面，用 GET 查询。任务成功后，结果里会有 `"output": "Echo: Summarize the release notes."`。
 
-批量提交后，每条提示词仍会单独请求模型。每次尝试只发一条用户消息，设置 `stream: false`。目标地址 `${OPENAI_BASE_URL}/chat/completions` 由 worker 的配置决定，不接受重定向。
+接入模型时，改好 `.env` 里的 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，重启 worker。默认值指向本机 8311 端口的 `local-chat`。每次尝试会向 `/chat/completions` 发一条非流式请求。worker 不跟随重定向。
 
 ## 重复提交
 
-如果没收到上一次的 HTTP 响应，重发时沿用原来的 `Idempotency-Key`。[提交逻辑](src/jobs.ts)用一段 [Redis Lua 脚本](https://redis.io/docs/latest/develop/programmability/eval-intro/)把这个键和请求的接口、内容、按顺序生成的任务 ID 绑定在一起。
+没收到第一次请求的响应，可以带上同一个 `Idempotency-Key` 再发一次。[Redis 脚本](src/jobs.ts) 一次写入这个键和按顺序排列的任务 ID。
 
-| 请求 | 响应 |
+| 同一个键的用法 | 返回结果 |
 | --- | --- |
-| 在 `POST /jobs` 或 `POST /batches` 使用新键 | 202，返回新任务 ID |
-| 键、接口和输入完全相同 | 200，返回原来的 ID |
-| 沿用原键，但改了内容、顺序、空白或接口 | 409 |
+| 首次提交 | `202`，返回新 ID |
+| 接口、提示词和顺序都一样 | `200`，返回原 ID |
+| 换了接口，改了提示词或调整了顺序 | `409` |
 
-键长 1 到 128 个字符，只能用 ASCII 字母、数字和 `._:-`。JSON 请求体上限 512 KiB，每批 1 到 32 条。每条提示词都要有实际内容，按 UTF-8 编码后最多 8192 字节。
+同一个任务仍然可能产生两次模型费用。比如模型已经答完，worker 还没把结果写进 Redis 就退出了，接手的 worker 会再请求一次。[这次运行记录](docs/trace.js) 里，该任务调用了两次模型服务，最后存了一份结果。
 
-同一个任务仍可能产生两笔模型费用。例如，模型已经返回结果，worker 却在写入 Redis 前退出了。下一个 worker 接手后得再调用一次模型。
+键长 1～128 个字符，可用英文字母、数字和 `._:-`。请求体最多 512 KiB。单条提示词不能为空或全是空白，按 UTF-8 编码最多 8192 字节。
 
-### 查询和重放
+## 批量提交和失败重试
 
-| 接口 | 返回内容或操作 |
-| --- | --- |
-| `GET /jobs/{id}` | 状态、尝试和重放次数、时间戳，以及已有的结果或错误码 |
-| `GET /jobs/{id}/events` | 最近 64 次状态变更，含 Redis 时间戳、流条目 ID 和 worker ID |
-| `GET /dead` | 最近进入死信列表的任务 ID，最多 50 个 |
-| `POST /jobs/{id}/replay` | 无需请求体。为死信任务创建新流条目，重置可尝试次数，保留原 ID 和历史。任务已离开死信列表时返回 409。 |
-| `GET /health` | 队列深度、各类状态变更总数和最近十秒内出现过的 worker。Redis 连接正常时，worker 数量也可能是零。 |
-
-## 复现 worker 崩溃
-
-请用临时 Redis 实例。[实验脚本](examples/experiment.ts)会启动自己的 API、本机模拟服务和两个 worker。每次运行都用随机命名空间，结束后只清理这次写入的键。
+`POST /batches` 一次接收 1～32 条提示词，返回的 `ids` 和输入顺序一致。每条提示词独立执行。
 
 ```sh
-npm ci
+curl http://127.0.0.1:8312/batches \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: review-01' \
+  -d '{"prompts":["retry: busy","dead: bad input"]}'
+```
+
+本地回显服务第一次收到以 `retry:` 开头的提示词时返回 429，队列会自动重试。以 `dead:` 开头的第一次返回 400，任务进入死信列表。向 `/jobs/{id}/replay` 发一个空请求体的 POST 就能重新排队，保留原 ID 和历史，重新计算可尝试次数。
+
+| 接口 | 查询内容 |
+| --- | --- |
+| `GET /jobs/{id}` | 状态、尝试次数、重放次数、时间和结果或错误 |
+| `GET /jobs/{id}/events` | 最近 64 次状态变化，包含消息 ID 和 worker ID |
+| `GET /dead` | 最近进入死信列表的最多 50 个任务 ID |
+| `GET /health` | 队列长度、计数器和最近十秒出现过的 worker |
+
+遇到网络错误、超时或 HTTP 408、429、5xx 时，重试间隔按指数增加，最长 60 秒。其他 HTTP 错误、回复格式错误和用完尝试次数的任务都需要手动重放。
+
+## worker 退出后如何接手
+
+装好 npm 依赖，指定一个测试用的 Redis，就能运行[故障恢复实验](examples/experiment.ts)。脚本单独启动 API、两个 worker 和回显服务，使用独立的 Redis 键前缀。
+
+```sh
 export REDIS_URL=redis://127.0.0.1:6379/0
 npm run experiment
 ```
 
-在 PowerShell 里把 `export` 那行换成 `$env:REDIS_URL = 'redis://127.0.0.1:6379/0'`。
+PowerShell 里第一行改用 `$env:REDIS_URL = 'redis://127.0.0.1:6379/0'`。脚本会依次测试崩溃接管、自动重试和手动重放。两个 worker 退出后，脚本再读回三份结果，只清理自己写入的键。要更新演示数据，在命令末尾加 `-- --write`。
 
-[这次录制](docs/trace.js)里，A 收到 HTTP 200 后，还没保存答案就以状态码 86 退出了。B 接手那条未确认的消息。模型一共收到两次请求，Redis 里只存了一份答案。
+加开 worker 时，Redis 地址、键前缀和模型配置保持一致。每个 worker 会生成自己的消费者 ID。使用同一个消费组，别在外部裁剪消息流。
 
-另外两个任务分别遇到 429 和 400。前者自动重试，后者进入死信列表后由人重放。两个 worker 退出后，脚本另开连接读回三份结果，内容全部相符，没有待确认消息。模拟服务总共收到了六次请求。
+[worker](src/runner.ts) 用 [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/) 接手长时间没更新的消息。[写入脚本](src/delivery.ts) 在续租和保存前都会校验当前消费者和投递次数。任务被接手后，原 worker 就不能再写入结果。开始执行才消耗一次尝试次数，单独认领不扣次数。
 
-运行 `npm run experiment -- --write` 可以更新录制数据。模拟服务只会回显输入。这次实验没测吞吐量、模型质量或 Redis 重启后的恢复情况。
+| 配置 | 默认值 |
+| --- | ---: |
+| `PORT` 监听端口 | 8312 |
+| `QUEUE_NAMESPACE` 键前缀 | riq-local |
+| `CONCURRENCY` 单个 worker 的并发数 | 4 |
+| `VISIBILITY_MS` 接管前的空闲时间 | 15000 |
+| `REQUEST_TIMEOUT_MS` 请求超时 | 90000 |
+| `MAX_ATTEMPTS` 最多尝试次数 | 3 |
+| `RETRY_MS` 初始重试间隔 | 1000 |
 
-## 多个 worker 共用队列
-
-再启动一个 worker，使用相同的 Redis 地址、命名空间和模型配置。每个进程都有独立的消费者 ID。请用一个消费者组，不要在外部裁剪消息流。
-
-[worker](src/runner.ts) 用 [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/) 接手空闲超时的条目，用带 `>` 的 [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/) 读新消息。恢复时即使读到空页，游标也会继续前进。
-
-[检查租约](src/delivery.ts)时，脚本用 [XPENDING](https://redis.io/docs/latest/commands/xpending/) 读取持有者和投递次数，再核对任务、流条目 ID 和尝试次数。即使新旧进程同名，重新领取也会改变投递次数。旧进程无法再续租或写入结果。续租失败会取消本地 HTTP 请求，模型端可能还在计算。
-
-脚本要么用 [XCLAIM JUSTID](https://redis.io/docs/latest/commands/xclaim/) 续租，要么一次性保存结果、[确认消息](https://redis.io/docs/latest/commands/xack/)并删除流条目。只领取消息不消耗尝试次数，开始执行后哪怕进程崩溃也算一次。
-
-[延迟重试](src/retry.ts)使用 Redis 时间和有序集合。网络错误、超时、HTTP 408、429 和 5xx 按指数退避重试，最长等 60 秒。其他 HTTP 错误、响应格式错误或可用次数耗尽的任务会进入死信列表。
-
-| 配置 | 默认值 | 用途 |
-| --- | ---: | --- |
-| `PORT` | 8312 | API 监听的本机 IPv4 端口 |
-| `QUEUE_NAMESPACE` | riq-local | 键前缀 `riq:{namespace}:` |
-| `CONCURRENCY` | 4 | 每个 worker 的并发请求上限 |
-| `VISIBILITY_MS` | 15000 | 消息至少空闲多久才能被接手。每隔该时长的三分之一续租一次。 |
-| `REQUEST_TIMEOUT_MS` | 90000 | 请求模型并读完响应体的总时限 |
-| `MAX_ATTEMPTS` | 3 | 每个任务允许开始执行的次数 |
-| `RETRY_MS` | 1000 | 第一次重试前等多少毫秒 |
-
-### 访问和数据保留
-
-API 没有鉴权，会拒绝带 `Origin` 请求头的访问。请只在本机使用。任务、提示词、输出和幂等键绑定都会保留到清理命名空间为止。接口不会单独返回提示词，但模型可能在回答里重复原文。请按需配置 Redis 的持久化和淘汰策略。Redis 连接断开后，建议用进程管理器重启服务。
+API 只监听本机，没有身份验证，会拒绝带 `Origin` 请求头的请求。清理对应的键之前，Redis 会保留提示词、输出和幂等键记录。请按数据保留需求设置持久化和淘汰策略。Redis 断开后，可以用进程管理器重启 worker。
 
 ## 测试
 
-```sh
-npm run check
-npm test
-npm run test:redis
-```
-
-只有最后一条命令需要 `REDIS_URL`。它会用真实消费者组测试并发提交、慢响应、旧进程写入、重试顺序、HTTP 参数校验和进程崩溃。[测试环境](CONTRIBUTING.md)只用本机模拟服务，不需要模型密钥。
+本地运行 `npm run check` 和 `npm test`。运行 `npm run test:redis` 前要设置 `REDIS_URL`。[测试环境](CONTRIBUTING.md) · [退款流程演示](https://sensmon3.github.io/demos/refund/?lang=zh)
 
 ## 许可
 

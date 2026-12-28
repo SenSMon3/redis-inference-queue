@@ -1,120 +1,102 @@
 # Redis inference queue
 
-`POST /jobs` returns a job ID and a `Location` to poll. You can close the connection while a TypeScript worker calls an OpenAI-compatible model. Redis Streams keeps track of unfinished jobs.
+A TypeScript job queue for OpenAI-compatible Chat Completions. Submit a prompt over HTTP and poll for the answer. Workers use Redis Streams to pick up unfinished jobs after a restart.
 
-[简体中文](README.zh-CN.md) · [Watch a worker take over a job](https://sensmon3.github.io/redis-inference-queue/) · [Two submissions, one refund job](https://sensmon3.github.io/demos/refund/?lang=en) · [Experiment code](examples/experiment.ts)
+[简体中文](README.zh-CN.md) · [Worker recovery demo](https://sensmon3.github.io/redis-inference-queue/) · [Configuration](.env.example)
 
-## Submit a job locally
+## Submit a job
 
-Use npm, Node.js 24 (or 22.x from 22.18 onward) and a disposable Redis 7+ instance. If you have Docker, start Redis with `docker run --rm -p 127.0.0.1:6379:6379 redis:7.2-alpine`.
+Use Node.js 24 or newer, or Node.js 22.18+ on the 22.x line. Start a disposable Redis 7+ instance. With Docker, run `docker run --rm -p 127.0.0.1:6379:6379 redis:7.2-alpine`.
 
-Run `npm ci` and copy [.env.example](.env.example) to `.env`. Pick a model endpoint.
+Run `npm ci` in the checkout. Copy [.env.example](.env.example) to `.env` and set `OPENAI_BASE_URL=http://127.0.0.1:18313/v1` to use the local echo server. Leave the API key unset.
 
-- **Mock server.** Run `npm run mock` in its own terminal. Set `OPENAI_BASE_URL=http://127.0.0.1:18313/v1` in `.env` and leave the API key unset.
-- **Local gateway.** The defaults are `http://127.0.0.1:8311/v1` and `local-chat`.
-
-Start the API and the worker in separate terminals, one command in each.
+Start these in three separate terminals.
 
 ```sh
+npm run mock
 node --env-file=.env src/api.ts
 node --env-file=.env src/worker.ts
 ```
 
-If you already exported the variables, `npm start` and `npm run worker` also work. Neither npm script loads `.env` on its own.
+Send a prompt from a fourth terminal.
 
 ```sh
 curl -i http://127.0.0.1:8312/jobs \
-  -H 'Content-Type: application/json' -H 'Idempotency-Key: brief-01' \
-  -d '{"prompt":"Summarize why delivery ownership matters in one sentence."}'
-
-curl http://127.0.0.1:8312/batches \
-  -H 'Content-Type: application/json' -H 'Idempotency-Key: review-01' \
-  -d '{"prompts":["retry: busy","dead: bad input"]}'
-
-curl http://127.0.0.1:8312/health
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: brief-01' \
+  -d '{"prompt":"Summarize the release notes."}'
 ```
 
-The first response includes `{"id":"…","deduplicated":false}`. Poll the URL in `Location` to read the answer. The batch endpoint returns `ids` in input order. On first use in a mock server process, `retry:` triggers a 429 and `dead:` triggers a 400.
+The first response is `202 Accepted`. Copy the `/jobs/…` path from the `Location` header and append it to `http://127.0.0.1:8312`. Once the job succeeds, a GET on that URL returns `"output": "Echo: Summarize the release notes."`.
 
-Each prompt gets a separate request. A worker sends one user message with `stream: false` to `${OPENAI_BASE_URL}/chat/completions` on each attempt. Only the worker sets the URL. It rejects redirects.
+For a real model, set `OPENAI_BASE_URL` and `OPENAI_MODEL` in `.env` and restart the worker. The defaults point to `local-chat` on port 8311. Each attempt sends one non-streaming request to `/chat/completions`. The worker rejects redirects.
 
-## Retrying a submission
+## Retrying a request
 
-Reuse the same `Idempotency-Key` if you missed the HTTP response. [The submission script](src/jobs.ts) binds the key to the endpoint, input and ordered job IDs in one [Redis Lua operation](https://redis.io/docs/latest/develop/programmability/eval-intro/).
+Keep the same `Idempotency-Key` if you lost the response. [One Redis script](src/jobs.ts) saves the key and ordered job IDs together.
 
-| Request | HTTP response |
+| With this key | HTTP response |
 | --- | --- |
-| New key on `POST /jobs` or `POST /batches` | 202 with new IDs |
-| Same key, endpoint and input | 200 with the original IDs |
-| Same key with different input, ordering, whitespace or endpoint | 409 |
+| First submission | `202` with new IDs |
+| Same endpoint and prompts, in order | `200` with the original IDs |
+| Different endpoint, prompt text or order | `409` |
 
-Use 1–128 ASCII letters, digits or `._:-` for the key. The JSON body can be up to 512 KiB. Send 1–32 prompts per batch. Each prompt must be nonblank UTF-8 text, at most 8192 bytes.
+A job can still cost two model calls. If a worker dies between the provider response and the Redis write, its replacement repeats the request. The [recorded run](docs/trace.js) shows two calls and one stored result for that job.
 
-Reusing a job ID doesn’t guarantee a single model charge. If a worker dies after the provider responds but before Redis records the result, its replacement has to call the provider again.
+Keys accept 1–128 ASCII letters, digits or `._:-`. The body limit is 512 KiB. Each prompt must be nonblank and fit in 8192 UTF-8 bytes.
 
-### Inspect or replay a job
+## Batches and failed jobs
+
+`POST /batches` accepts 1–32 prompts and returns `ids` in submission order. Each prompt runs independently.
+
+```sh
+curl http://127.0.0.1:8312/batches \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: review-01' \
+  -d '{"prompts":["retry: busy","dead: bad input"]}'
+```
+
+The mock replies with a 429 on the first attempt for `retry:` and a 400 for `dead:`. The first job retries automatically. The second goes to the dead-letter list. Send `POST /jobs/{id}/replay` with an empty body to retry it under the same ID. Replay preserves the history and resets the attempt budget.
 
 | Route | Result |
 | --- | --- |
-| `GET /jobs/{id}` | Status, attempts, replays, timestamps and any output or error code |
-| `GET /jobs/{id}/events` | Last 64 transitions with Redis timestamps, stream IDs and worker IDs |
+| `GET /jobs/{id}` | State, attempts, replays, timestamps and output or error |
+| `GET /jobs/{id}/events` | Last 64 transitions, including stream and worker IDs |
 | `GET /dead` | Up to 50 recent dead job IDs |
-| `POST /jobs/{id}/replay` | Requeue a dead job with a new stream entry and attempt budget. Preserves the ID and history. Send no body. Returns 409 if the job is no longer dead. |
-| `GET /health` | Queue depths, transition totals and workers seen in the last ten seconds. Redis can be healthy with no workers. |
+| `GET /health` | Queue depths, counters and workers seen in the last ten seconds |
 
-## Reproduce a worker crash
+The worker retries network errors, timeouts and HTTP 408, 429 and 5xx responses with exponential backoff capped at 60 seconds. Other HTTP errors, malformed replies and exhausted retries require manual replay.
 
-Run this against a disposable Redis. The [experiment](examples/experiment.ts) starts its own API, mock server and two workers. It uses a random namespace and cleans up only its own keys.
+## Worker recovery
+
+To reproduce a crash without a model, run the [experiment](examples/experiment.ts) against a disposable Redis after `npm ci`. It starts its own API, two workers and an echo server in a separate namespace.
 
 ```sh
-npm ci
 export REDIS_URL=redis://127.0.0.1:6379/0
 npm run experiment
 ```
 
-In PowerShell, replace the `export` line with `$env:REDIS_URL = 'redis://127.0.0.1:6379/0'`.
+In PowerShell, use `$env:REDIS_URL = 'redis://127.0.0.1:6379/0'`. The experiment checks the crash, retry and manual replay cases. It verifies three results after both workers exit and cleans up its own keys. Add `-- --write` to update the demo recording.
 
-In the [recorded run](docs/trace.js), worker A received HTTP 200 and exited with code 86 before saving the answer. Worker B claimed the pending entry. The provider saw two calls for that job and Redis stored one result.
+For additional workers, use the same Redis URL, namespace and model settings. Each worker gets a different consumer ID. Keep one consumer group and avoid trimming the stream externally.
 
-Two more jobs exercised automatic retry after a 429 and manual replay after a 400. A separate reader verified all three results after both workers exited. The mock received six calls in total. No entries remained pending.
+[Workers](src/runner.ts) claim idle messages with [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/). The [delivery script](src/delivery.ts) checks the current owner and delivery count before renewing or saving. A stale worker can no longer commit its answer. Starting a job spends one attempt. Claiming it alone doesn't.
 
-`npm run experiment -- --write` refreshes the recording. The mock echoes the prompt. This run covers worker recovery only. It doesn't measure throughput, model quality or recovery after a Redis restart.
+| Setting | Default |
+| --- | ---: |
+| `PORT` | 8312 |
+| `QUEUE_NAMESPACE` | riq-local |
+| `CONCURRENCY` per worker | 4 |
+| `VISIBILITY_MS` before takeover | 15000 |
+| `REQUEST_TIMEOUT_MS` | 90000 |
+| `MAX_ATTEMPTS` | 3 |
+| `RETRY_MS` initial delay | 1000 |
 
-## Running multiple workers
-
-Start another worker with the same Redis URL, namespace and model settings. Each gets its own consumer ID. Use one consumer group and don't trim the stream externally.
-
-[Workers](src/runner.ts) claim idle entries with [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/) and read new ones with [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/) and `>`. The recovery cursor advances even across empty pages.
-
-[Lease checks](src/delivery.ts) compare the job, stream ID and attempt with the owner and delivery count from [XPENDING](https://redis.io/docs/latest/commands/xpending/). A takeover changes the count even if the consumer name is reused. The old worker can no longer renew or save. Losing a renewal cancels the local HTTP call, though the provider may finish it.
-
-The [delivery script](src/delivery.ts) either renews with [XCLAIM JUSTID](https://redis.io/docs/latest/commands/xclaim/) or saves the result, [acknowledges](https://redis.io/docs/latest/commands/xack/) and removes the stream entry. Starting work consumes an attempt, including one interrupted by a crash. Claiming alone doesn't.
-
-[Delayed retries](src/retry.ts) use Redis time and a sorted set. Network errors, timeouts, HTTP 408, 429 and 5xx back off exponentially up to 60 seconds. Other HTTP failures, malformed completions and exhausted attempts go to the dead-letter list.
-
-| Setting | Default | Effect |
-| --- | ---: | --- |
-| `PORT` | 8312 | API port on IPv4 loopback |
-| `QUEUE_NAMESPACE` | riq-local | Key prefix `riq:{namespace}:` |
-| `CONCURRENCY` | 4 | Concurrent requests per worker |
-| `VISIBILITY_MS` | 15000 | Idle time before takeover. Renew every third of this interval. |
-| `REQUEST_TIMEOUT_MS` | 90000 | Deadline for a model request and response body |
-| `MAX_ATTEMPTS` | 3 | Allowed starts per job |
-| `RETRY_MS` | 1000 | Initial retry delay in milliseconds |
-
-### Local use and retention
-
-Keep the API private. It has no authentication and rejects requests with an `Origin` header. Redis retains jobs, prompts, outputs and key bindings until you clear the namespace. API responses omit the prompt field, but a model can echo the input. Configure persistence and eviction for the data you need to retain. Use a supervisor to restart processes after a Redis disconnect.
+The API listens on loopback, has no authentication and rejects requests with an `Origin` header. Redis retains prompts, outputs and key bindings until you clear the namespace. Set persistence and eviction policies accordingly. Use a supervisor to restart workers after a Redis disconnect.
 
 ## Tests
 
-```sh
-npm run check
-npm test
-npm run test:redis
-```
-
-Only the last command needs `REDIS_URL`. It exercises real consumer groups, concurrent submissions, slow responses, stale writes, retry ordering, HTTP validation and worker crashes. The [test setup](CONTRIBUTING.md) uses a local mock and needs no model credentials.
+Run `npm run check` and `npm test` locally. Set `REDIS_URL` before `npm run test:redis`. [Test setup](CONTRIBUTING.md) · [Refund workflow](https://sensmon3.github.io/demos/refund/?lang=en)
 
 ## License
 
